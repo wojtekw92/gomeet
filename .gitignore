@@ -1,0 +1,49 @@
+# Go build outputs
+/bin/
+/dist/
+*.test
+*.out
+coverage.txt
+coverage.out
+coverage.html
+*.coverprofile
+/coverage/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# SQLite local data
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+
+# Local smoke/test artifacts
+/.release-artifacts/
+/gomeet-browser-smoke-*/
+/gomeet-docker-smoke.*/
+/tmp/
+/temp/
+
+# Local OpenCode runtime artifacts; keep source files such as .opencode/agent/*.md visible.
+.opencode/node_modules/
+.opencode/cache/
+.opencode/logs/
+.opencode/sessions/
+.opencode/tmp/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

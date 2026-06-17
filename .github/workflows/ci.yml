@@ -1,0 +1,194 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      run_docker_smoke:
+        description: Run the full Docker smoke check
+        required: false
+        type: boolean
+        default: false
+      run_browser_smoke:
+        description: Run the optional Chrome browser smoke check
+        required: false
+        type: boolean
+        default: false
+      run_race_tests:
+        description: Run the slower Go race test suite
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Go tests and smoke syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Run HTTP E2E smoke
+        run: go test ./internal/e2e -run TestPackage2HTTPSmoke -count=1
+
+      - name: Check Docker smoke shell syntax
+        run: sh -n scripts/docker-smoke.sh
+
+      - name: Check browser smoke JavaScript syntax
+        run: |
+          if command -v node >/dev/null 2>&1; then
+            node --check scripts/browser-smoke.mjs
+          else
+            echo "node not available; skipping browser smoke syntax check"
+          fi
+
+  docker-smoke:
+    name: Full Docker smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_docker_smoke }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Run Docker smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          scripts/docker-smoke.sh 2>&1 | tee artifacts/docker-smoke.log
+
+      - name: Upload Docker smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-smoke-logs
+          path: artifacts/docker-smoke.log
+          if-no-files-found: ignore
+
+  browser-smoke:
+    name: Optional Chrome browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_browser_smoke }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run browser smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts "$RUNNER_TEMP/browser-smoke"
+          TMPDIR="$RUNNER_TEMP/browser-smoke" node scripts/browser-smoke.mjs 2>&1 | tee artifacts/browser-smoke.log
+
+      - name: Upload browser smoke logs and failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-smoke-logs
+          path: |
+            artifacts/browser-smoke.log
+            ${{ runner.temp }}/browser-smoke/gomeet-browser-smoke-*/failure.*
+          if-no-files-found: ignore
+
+  govulncheck:
+    name: Go vulnerability check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: ${{ github.event_name != 'pull_request' }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Run govulncheck
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          govulncheck ./... 2>&1 | tee artifacts/govulncheck.log
+
+      - name: Upload govulncheck log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: govulncheck-log
+          path: artifacts/govulncheck.log
+          if-no-files-found: ignore
+
+  race-tests:
+    name: Go race tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_race_tests) }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Go race tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          go test -race ./... 2>&1 | tee artifacts/race-tests.log
+
+      - name: Upload race test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-tests-log
+          path: artifacts/race-tests.log
+          if-no-files-found: ignore

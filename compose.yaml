@@ -1,0 +1,33 @@
+services:
+  gomeet:
+    build: .
+    image: gomeet:local
+    restart: unless-stopped
+    environment:
+      GOMEET_ADDR: ${GOMEET_ADDR:-:8080}
+      GOMEET_DB_PATH: ${GOMEET_DB_PATH:-/data/gomeet.db}
+      GOMEET_PUBLIC_URL: ${GOMEET_PUBLIC_URL:-}
+      GOMEET_SECURE_COOKIES: ${GOMEET_SECURE_COOKIES:-false}
+      GOMEET_EMAIL_WORKER_DISABLED: ${GOMEET_EMAIL_WORKER_DISABLED:-false}
+      GOMEET_EMAIL_WORKER_INTERVAL: ${GOMEET_EMAIL_WORKER_INTERVAL:-30s}
+      GOMEET_EMAIL_WORKER_BATCH_SIZE: ${GOMEET_EMAIL_WORKER_BATCH_SIZE:-10}
+      GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT: ${GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT:-15m}
+      GOMEET_SMTP_HOST: ${GOMEET_SMTP_HOST:-}
+      GOMEET_SMTP_PORT: ${GOMEET_SMTP_PORT:-}
+      GOMEET_SMTP_USERNAME: ${GOMEET_SMTP_USERNAME:-}
+      GOMEET_SMTP_PASSWORD: ${GOMEET_SMTP_PASSWORD:-}
+      GOMEET_SMTP_FROM: ${GOMEET_SMTP_FROM:-}
+      GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL: ${GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL:-1m}
+    ports:
+      - "127.0.0.1:${GOMEET_HTTP_PORT:-8080}:8080"
+    volumes:
+      - gomeet-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  gomeet-data:

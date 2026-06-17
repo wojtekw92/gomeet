@@ -1,0 +1,483 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"gomeet/internal/app"
+	"gomeet/internal/auth"
+	"gomeet/internal/email"
+	"gomeet/internal/sqlite"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+var version = "development"
+
+type config struct {
+	Addr                             string
+	DatabasePath                     string
+	SMTP                             email.SMTPConfig
+	SMTPEnabled                      bool
+	PublicURL                        string
+	SecureCookies                    bool
+	PendingPaidBookingExpiryInterval time.Duration
+	EmailWorkerDisabled              bool
+	EmailWorkerInterval              time.Duration
+	EmailWorkerBatchSize             int
+	EmailDeliveryStaleTimeout        time.Duration
+	CalendarFreshnessThreshold       time.Duration
+}
+
+func main() {
+	config, err := configFromEnv()
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+
+	db, err := openSQLiteDatabase(config.DatabasePath)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+	if len(os.Args) > 1 && os.Args[1] == "bootstrap-admin" {
+		if err := runBootstrapAdmin(db, os.Args[2:]); err != nil {
+			log.Fatalf("bootstrap admin: %v", err)
+		}
+		return
+	}
+
+	sender, err := emailSender(config)
+	if err != nil {
+		log.Fatalf("create email sender: %v", err)
+	}
+	repo := sqlite.NewBookingRepository(db)
+	repo.EmailDeliveryStaleTimeout = config.EmailDeliveryStaleTimeout
+	status := &workerStatus{}
+	handler, err := app.NewHandlerWithConfig(db, app.Config{
+		EmailSender:                      sender,
+		PublicURL:                        config.PublicURL,
+		SecureCookies:                    config.SecureCookies,
+		SMTPConfigured:                   config.SMTPEnabled,
+		Version:                          version,
+		EmailWorkerDisabled:              config.EmailWorkerDisabled,
+		EmailWorkerInterval:              config.EmailWorkerInterval,
+		EmailWorkerBatchSize:             config.EmailWorkerBatchSize,
+		EmailWorkerLastRun:               status.lastEmailRun,
+		PendingPaidBookingExpiryInterval: config.PendingPaidBookingExpiryInterval,
+		PendingPaidBookingExpiryLastRun:  status.lastExpiryRun,
+		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
+	})
+	if err != nil {
+		log.Fatalf("create handler: %v", err)
+	}
+
+	server := newHTTPServer(config, handler)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	expiryDone := app.StartPendingPaidBookingExpiryWithStatus(ctx, repo, config.PendingPaidBookingExpiryInterval, status.recordExpiryRun)
+	emailWorkerDone := startEmailWorker(ctx, email.NewProcessor(sender, repo), config, status.recordEmailRun)
+
+	log.Printf("listening on %s", config.Addr)
+	err = runHTTPServer(ctx, server)
+	stop()
+	<-expiryDone
+	<-emailWorkerDone
+	if err != nil {
+		log.Fatalf("serve http: %v", err)
+	}
+}
+
+type workerStatus struct {
+	mu        sync.RWMutex
+	emailRun  time.Time
+	expiryRun time.Time
+}
+
+func (s *workerStatus) recordEmailRun(t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emailRun = t.UTC()
+}
+
+func (s *workerStatus) lastEmailRun() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.emailRun
+}
+
+func (s *workerStatus) recordExpiryRun(t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expiryRun = t.UTC()
+}
+
+func (s *workerStatus) lastExpiryRun() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.expiryRun
+}
+
+func startEmailWorker(ctx context.Context, processor email.Processor, config config, recordRun func(time.Time)) <-chan struct{} {
+	done := make(chan struct{})
+	if config.EmailWorkerDisabled || config.EmailWorkerInterval <= 0 {
+		close(done)
+		return done
+	}
+
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(config.EmailWorkerInterval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				now = now.UTC()
+				if recordRun != nil {
+					recordRun(now)
+				}
+				processed, err := processor.Process(ctx, now, config.EmailWorkerBatchSize)
+				if err != nil {
+					log.Printf("email worker processed=%d error=%v", processed, err)
+					continue
+				}
+				if processed > 0 {
+					log.Printf("email worker processed=%d", processed)
+				}
+			}
+		}
+	}()
+
+	return done
+}
+
+func runBootstrapAdmin(db *sql.DB, args []string) error {
+	values := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		if i+1 >= len(args) {
+			return fmt.Errorf("missing value for %s", args[i])
+		}
+		switch args[i] {
+		case "-email", "-name", "-password":
+			values[args[i]] = args[i+1]
+			i++
+		default:
+			return fmt.Errorf("unknown argument %s", args[i])
+		}
+	}
+	if values["-email"] == "" || values["-name"] == "" || values["-password"] == "" {
+		return fmt.Errorf("usage: gomeet bootstrap-admin -email EMAIL -name NAME -password PASSWORD")
+	}
+	if err := sqlite.Migrate(db); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
+	hash, err := auth.HashPassword(values["-password"])
+	if err != nil {
+		return err
+	}
+	if _, err := sqlite.NewBookingRepository(db).BootstrapAdmin(values["-email"], values["-name"], hash); err != nil {
+		return err
+	}
+	fmt.Printf("created admin %s\n", values["-email"])
+	return nil
+}
+
+func runHTTPServer(ctx context.Context, server *http.Server) error {
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+
+	return serveHTTP(ctx, server, listener)
+}
+
+func serveHTTP(ctx context.Context, server *http.Server, listener net.Listener) error {
+	errs := make(chan error, 1)
+	go func() {
+		err := server.Serve(listener)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		errs <- err
+	}()
+
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shutdown server: %w", err)
+		}
+		return <-errs
+	}
+}
+
+func newHTTPServer(config config, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              config.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
+func openSQLiteDatabase(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite3", sqliteDSN(path))
+	if err != nil {
+		return nil, err
+	}
+	configureSQLitePool(db)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	return db, nil
+}
+
+func configureSQLitePool(db *sql.DB) {
+	db.SetMaxOpenConns(5)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(0)
+}
+
+func sqliteDSN(path string) string {
+	dsn := strings.TrimSpace(path)
+	params := []string{
+		"_foreign_keys=on",
+		"_busy_timeout=5000",
+	}
+	if sqliteWALSafe(dsn) {
+		params = append(params, "_journal_mode=WAL")
+	}
+
+	for _, param := range params {
+		name := param
+		if i := strings.IndexByte(param, '='); i >= 0 {
+			name = param[:i]
+		}
+		if sqliteDSNHasParam(dsn, name) {
+			continue
+		}
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+		dsn += sep + param
+	}
+
+	return dsn
+}
+
+func sqliteWALSafe(dsn string) bool {
+	lower := strings.ToLower(dsn)
+	if lower == ":memory:" || strings.HasPrefix(lower, "file::memory:") {
+		return false
+	}
+	mode := strings.ToLower(sqliteDSNParamValue(dsn, "mode"))
+	if mode == "memory" || mode == "ro" {
+		return false
+	}
+	return sqliteDSNParamValue(dsn, "immutable") != "1"
+}
+
+func sqliteDSNHasParam(dsn, name string) bool {
+	return sqliteDSNParamValue(dsn, name) != ""
+}
+
+func sqliteDSNParamValue(dsn, name string) string {
+	queryStart := strings.IndexByte(dsn, '?')
+	if queryStart < 0 {
+		return ""
+	}
+	name = strings.ToLower(name)
+	for _, part := range strings.Split(dsn[queryStart+1:], "&") {
+		key := part
+		value := ""
+		if i := strings.IndexByte(part, '='); i >= 0 {
+			key = part[:i]
+			value = part[i+1:]
+		}
+		if strings.ToLower(key) == name {
+			return value
+		}
+	}
+
+	return ""
+}
+
+func configFromEnv() (config, error) {
+	publicURL, err := parsePublicURL(os.Getenv("GOMEET_PUBLIC_URL"))
+	if err != nil {
+		return config{}, err
+	}
+
+	expiryInterval, err := durationEnvOrDefault("GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL", app.DefaultPendingPaidBookingExpiryInterval)
+	if err != nil {
+		return config{}, err
+	}
+	emailWorkerInterval, err := durationEnvOrDefault("GOMEET_EMAIL_WORKER_INTERVAL", 30*time.Second)
+	if err != nil {
+		return config{}, err
+	}
+	emailWorkerBatchSize, err := intEnvOrDefault("GOMEET_EMAIL_WORKER_BATCH_SIZE", 10)
+	if err != nil {
+		return config{}, err
+	}
+	emailDeliveryStaleTimeout, err := durationEnvOrDefault("GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT", email.DefaultDeliveryStaleTimeout)
+	if err != nil {
+		return config{}, err
+	}
+	calendarFreshnessThreshold, err := durationEnvOrDefault("GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD", 24*time.Hour)
+	if err != nil {
+		return config{}, err
+	}
+	if emailWorkerBatchSize <= 0 {
+		return config{}, fmt.Errorf("GOMEET_EMAIL_WORKER_BATCH_SIZE must be greater than 0")
+	}
+	if emailDeliveryStaleTimeout <= 0 {
+		return config{}, fmt.Errorf("GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT must be greater than 0")
+	}
+	if calendarFreshnessThreshold <= 0 {
+		return config{}, fmt.Errorf("GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD must be greater than 0")
+	}
+
+	config := config{
+		Addr:                             envOrDefault("GOMEET_ADDR", ":8080"),
+		DatabasePath:                     envOrDefault("GOMEET_DB_PATH", "gomeet.db"),
+		PublicURL:                        publicURL,
+		SecureCookies:                    os.Getenv("GOMEET_SECURE_COOKIES") == "true",
+		PendingPaidBookingExpiryInterval: expiryInterval,
+		EmailWorkerDisabled:              os.Getenv("GOMEET_EMAIL_WORKER_DISABLED") == "true",
+		EmailWorkerInterval:              emailWorkerInterval,
+		EmailWorkerBatchSize:             emailWorkerBatchSize,
+		EmailDeliveryStaleTimeout:        emailDeliveryStaleTimeout,
+		CalendarFreshnessThreshold:       calendarFreshnessThreshold,
+	}
+
+	smtpValues := map[string]string{
+		"GOMEET_SMTP_HOST":     os.Getenv("GOMEET_SMTP_HOST"),
+		"GOMEET_SMTP_PORT":     os.Getenv("GOMEET_SMTP_PORT"),
+		"GOMEET_SMTP_USERNAME": os.Getenv("GOMEET_SMTP_USERNAME"),
+		"GOMEET_SMTP_PASSWORD": os.Getenv("GOMEET_SMTP_PASSWORD"),
+		"GOMEET_SMTP_FROM":     os.Getenv("GOMEET_SMTP_FROM"),
+	}
+	if !anySet(smtpValues) {
+		return config, nil
+	}
+	for name, value := range smtpValues {
+		if value == "" {
+			return config, fmt.Errorf("%s is required when SMTP is configured", name)
+		}
+	}
+
+	port, err := strconv.Atoi(smtpValues["GOMEET_SMTP_PORT"])
+	if err != nil {
+		return config, fmt.Errorf("parse GOMEET_SMTP_PORT: %w", err)
+	}
+	config.SMTP = email.SMTPConfig{
+		Host:     smtpValues["GOMEET_SMTP_HOST"],
+		Port:     port,
+		Username: smtpValues["GOMEET_SMTP_USERNAME"],
+		Password: smtpValues["GOMEET_SMTP_PASSWORD"],
+		From:     smtpValues["GOMEET_SMTP_FROM"],
+	}
+	if err := config.SMTP.Validate(); err != nil {
+		return config, err
+	}
+	config.SMTPEnabled = true
+
+	return config, nil
+}
+
+func parsePublicURL(value string) (string, error) {
+	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	if value == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("GOMEET_PUBLIC_URL must be an absolute HTTP or HTTPS URL")
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("GOMEET_PUBLIC_URL must use http or https")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("GOMEET_PUBLIC_URL must not include query or fragment")
+	}
+
+	return value, nil
+}
+
+func emailSender(config config) (email.Sender, error) {
+	if !config.SMTPEnabled {
+		return email.NoopSender{}, nil
+	}
+
+	return email.NewSMTPSender(config.SMTP)
+}
+
+func anySet(values map[string]string) bool {
+	for _, value := range values {
+		if value != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
+func envOrDefault(name, fallback string) string {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback
+	}
+
+	return value
+}
+
+func durationEnvOrDefault(name string, fallback time.Duration) (time.Duration, error) {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return fallback, nil
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s: %w", name, err)
+	}
+
+	return duration, nil
+}
+
+func intEnvOrDefault(name string, fallback int) (int, error) {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s: %w", name, err)
+	}
+
+	return parsed, nil
+}

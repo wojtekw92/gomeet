@@ -1,0 +1,1242 @@
+package webui
+
+templ AppHead(title string) {
+	<head>
+		<meta charset="utf-8"/>
+		<meta name="viewport" content="width=device-width, initial-scale=1"/>
+		<title>{ title }</title>
+		<link rel="stylesheet" href="/ui/assets/style.css"/>
+		<script src="/ui/assets/htmx.min.js" defer></script>
+		<script src="/ui/assets/workspace.js" defer></script>
+		<script src="/ui/assets/alpine.min.js" defer></script>
+	</head>
+}
+
+templ SetupPage(errorText string) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Set up GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">GoMeet setup</p>
+						<h1>Create the first admin</h1>
+						<p class="hero-copy">Setup is only available before any login-capable admin exists.</p>
+					</div>
+				</section>
+				<section class="card event-form-card">
+					if errorText != "" {
+						<p class="empty">{ errorText }</p>
+					}
+					<form class="event-config-form" method="post" action="/setup">
+						<label class="field"><span>Email</span><input type="email" name="email" required/></label>
+						<label class="field"><span>Name</span><input name="name" required/></label>
+						<label class="field"><span>Password</span><input type="password" name="password" required/></label>
+						<button class="button" type="submit">Create admin</button>
+					</form>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ LoginPage(errorText string, next string) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Sign in - GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">GoMeet admin</p>
+						<h1>Sign in</h1>
+						<p class="hero-copy">Use your admin account to manage workspaces and booking links.</p>
+					</div>
+				</section>
+				<section class="card event-form-card">
+					if errorText != "" {
+						<p class="empty">{ errorText }</p>
+					}
+					<form class="event-config-form" method="post" action={ templ.URL("/login?next=" + next) }>
+						<label class="field"><span>Email</span><input type="email" name="email" required/></label>
+						<label class="field"><span>Password</span><input type="password" name="password" required/></label>
+						<button class="button" type="submit">Sign in</button>
+					</form>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ AdminUsersPageView(page AdminUsersPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Users & workspaces - GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">GoMeet admin</p>
+						<h1>Users & workspaces</h1>
+						<p class="hero-copy">Create login users and manage which users can work inside each page workspace.</p>
+					</div>
+					<div class="hero-actions">
+						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+						<a class="button secondary-button" href="/admin/status" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Status</a>
+					</div>
+				</section>
+				if page.Message != "" {
+					<p class="form-status success-status">{ page.Message }</p>
+				}
+				if page.Error != "" {
+					<p class="form-status error-status">{ page.Error }</p>
+				}
+				<section class="card event-form-card">
+					<p class="eyebrow">Users</p>
+					<h2>Create login user</h2>
+					<form class="event-config-form" method="post" action="/admin/users">
+						<input type="hidden" name="action" value="create_user"/>
+						<div class="form-grid">
+							<label class="field"><span>Email</span><input type="email" name="email" required/></label>
+							<label class="field"><span>Name</span><input name="name" required/></label>
+							<label class="field"><span>Password</span><input type="password" name="password" required/></label>
+							<label class="field checkbox-field"><span>Admin</span><input type="checkbox" name="is_admin" value="1"/></label>
+						</div>
+						<button class="button" type="submit">Create user</button>
+					</form>
+					<div class="scheduled-list">
+						for _, user := range page.Users {
+							<article class="scheduled-row">
+								<div>
+									<strong>{ user.Name }</strong>
+									<p>{ user.Email } · UID: { user.UID }</p>
+								</div>
+								<span>{ adminUserRole(user.IsAdmin) }</span>
+							</article>
+						}
+					</div>
+				</section>
+				<section class="card event-form-card">
+					<p class="eyebrow">Workspaces</p>
+					<h2>Create or rename workspace</h2>
+					<form class="event-config-form" method="post" action="/admin/users">
+						<input type="hidden" name="action" value="save_page"/>
+						<div class="form-grid">
+							<label class="field"><span>Slug</span><input name="page_slug" placeholder="sales" required/></label>
+							<label class="field"><span>Name</span><input name="page_name" placeholder="Sales" required/></label>
+						</div>
+						<button class="button" type="submit">Save workspace</button>
+					</form>
+					<h2>Membership</h2>
+					<form class="event-config-form" method="post" action="/admin/users">
+						<input type="hidden" name="action" value="add_member"/>
+						<div class="form-grid">
+							<label class="field"><span>Workspace</span><select name="page_slug" required>
+								<option value="">Choose workspace</option>
+								for _, workspace := range page.Pages {
+									<option value={ workspace.Slug }>{ workspace.Name } (/{ workspace.Slug })</option>
+								}
+							</select></label>
+							<label class="field"><span>User UID</span><select name="user_uid" required>
+								<option value="">Choose user</option>
+								for _, user := range page.Users {
+									<option value={ user.UID }>{ user.Email } ({ user.UID })</option>
+								}
+							</select></label>
+							<label class="field"><span>Role</span><select name="role"><option value="member">member</option><option value="admin">admin</option><option value="owner">owner</option></select></label>
+						</div>
+						<p class="event-meta">Members can access the workspace. Admin and owner are labels for workspace operators.</p>
+						<button class="button" type="submit">Add member</button>
+					</form>
+					<div class="scheduled-list">
+						for _, workspace := range page.Pages {
+							<article class="scheduled-row workspace-member-row">
+								<div>
+									<strong>{ workspace.Name }</strong>
+									<p>/{ workspace.Slug }</p>
+									if len(workspace.Members) == 0 {
+										<p>No members.</p>
+									} else {
+										<ul class="guest-status-list">
+											for _, member := range workspace.Members {
+												<li><span>{ member.Email } ({ member.UserUID }, { member.Role })</span><form method="post" action="/admin/users"><input type="hidden" name="action" value="remove_member"/><input type="hidden" name="page_slug" value={ workspace.Slug }/><input type="hidden" name="user_uid" value={ member.UserUID }/><button class="text-button" type="submit">Remove</button></form></li>
+											}
+										</ul>
+									}
+								</div>
+								<a class="button secondary-button" href={ templ.URL("/app/pages/" + workspace.Slug + "/workspace") }>Open workspace</a>
+							</article>
+						}
+					</div>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ AdminStatusPageView(page AdminStatusPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Status - GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">GoMeet admin</p>
+						<h1>Deployment status</h1>
+						<p class="hero-copy">Confirm the install is ready for real invitees, then keep an eye on queues and sync failures.</p>
+					</div>
+					<div class="hero-actions">
+						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+						<a class="button secondary-button" href="/admin/users" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
+					</div>
+				</section>
+				<section class="status-grid" aria-label="Deployment health">
+					@StatusCard("Build", "Version", page.BuildInfo)
+					@StatusCard("Database", "Connectivity", page.DatabaseStatus)
+					@StatusCard("Migrations", page.MigrationStatus, page.MigrationVersion)
+					@StatusCard("Public URL", "Booking links and emails", page.PublicURLStatus)
+					@StatusCard("Secure cookies", "Browser session cookies", page.SecureCookiesStatus)
+					@StatusCard("SMTP", "Booking email delivery", page.SMTPStatus)
+				</section>
+				if len(page.ProductionWarnings) > 0 {
+					<section class="card status-card status-wide" aria-label="Production warnings">
+						<p class="eyebrow">Production warnings</p>
+						<h2>Unsafe configuration</h2>
+						<ul class="setup-checklist">
+							for _, warning := range page.ProductionWarnings {
+								<li>{ warning }</li>
+							}
+						</ul>
+					</section>
+				}
+				@OnboardingChecklist("First-run checklist", "Finish these before sharing GoMeet with customers.", page.Onboarding)
+				<section class="status-grid" aria-label="Worker status">
+					<div class="card status-card">
+						<p class="eyebrow">Email worker</p>
+						<h2>{ page.EmailWorkerStatus }</h2>
+						<dl class="meeting-details">
+							<div><dt>Config</dt><dd>{ page.EmailWorkerConfig }</dd></div>
+							<div><dt>Last run</dt><dd>{ page.EmailWorkerLastRun }</dd></div>
+							<div><dt>Freshness</dt><dd>{ page.EmailWorkerFreshness }</dd></div>
+						</dl>
+					</div>
+					<div class="card status-card">
+						<p class="eyebrow">Paid expiry worker</p>
+						<h2>{ page.PaidExpiryStatus }</h2>
+						<dl class="meeting-details">
+							<div><dt>Interval</dt><dd>{ page.PaidExpiryConfig }</dd></div>
+							<div><dt>Last run</dt><dd>{ page.PaidExpiryLastRun }</dd></div>
+							<div><dt>Freshness</dt><dd>{ page.PaidExpiryFreshness }</dd></div>
+						</dl>
+					</div>
+				</section>
+				<section class="status-grid" aria-label="Operational queues">
+					<div class="card status-card">
+						<p class="eyebrow">Email queue</p>
+						<h2>Delivery counts</h2>
+						if page.EmailCountsAvailable {
+							<dl class="meeting-details">
+								<div><dt>Pending</dt><dd>{ page.EmailPendingCount }</dd></div>
+								<div><dt>Retryable</dt><dd>{ page.EmailRetryableCount }</dd></div>
+								<div><dt>In progress</dt><dd>{ page.EmailInProgressCount }</dd></div>
+								<div><dt>Failed</dt><dd>{ page.EmailFailedCount }</dd></div>
+								if page.EmailStaleCount != "" {
+									<div><dt>Stale in progress</dt><dd>{ page.EmailStaleCount }</dd></div>
+								}
+								<div><dt>Oldest pending</dt><dd>{ page.EmailOldestPending }</dd></div>
+								<div><dt>Oldest retryable</dt><dd>{ page.EmailOldestRetryable }</dd></div>
+								<div><dt>Oldest in progress</dt><dd>{ page.EmailOldestInProgress }</dd></div>
+							</dl>
+						} else {
+							<p class="empty">Unavailable</p>
+						}
+					</div>
+					<div class="card status-card">
+						<p class="eyebrow">Email delivery</p>
+						<h2>Last success/failure</h2>
+						if len(page.EmailResults) == 0 {
+							<p class="empty">{ page.EmailResultsNote }</p>
+						} else {
+							<div class="scheduled-list">
+								for _, result := range page.EmailResults {
+									<article class="scheduled-row">
+										<div>
+											<strong>{ result.Kind } · { result.Status }</strong>
+											<p>{ result.Recipient }</p>
+											if result.Error != "" {
+												<p>{ result.Error }</p>
+											}
+										</div>
+										<time>{ result.When }</time>
+									</article>
+								}
+							</div>
+						}
+					</div>
+					<div class="card status-card">
+						<p class="eyebrow">Paid holds</p>
+						<h2>Pending holds</h2>
+						if page.PendingHoldsAvailable {
+							<p class="status-value">{ page.PendingHoldsCount }</p>
+						} else {
+							<p class="empty">Unavailable</p>
+						}
+					</div>
+				</section>
+				<section class="card status-card status-wide">
+					<p class="eyebrow">Calendar sync</p>
+					<h2>Sources needing attention</h2>
+					<p class="event-description">Calendar sync is manual in beta. Enabled sources should be synced after setup and whenever external calendars change.</p>
+					if len(page.CalendarWarnings) == 0 {
+						<p class="empty">{ page.CalendarWarningsNote }</p>
+					} else {
+						<div class="scheduled-list">
+							for _, warning := range page.CalendarWarnings {
+								<article class="scheduled-row">
+									<div>
+										<strong>{ warning.Name }</strong>
+										<p>{ warning.HostUserUID } · { warning.Warning }</p>
+										<p>Last successful sync: { warning.LastSuccessfulSync }</p>
+										<p>Last failed sync: { warning.LastFailedSync }</p>
+									</div>
+								</article>
+							}
+						</div>
+					}
+				</section>
+				<section class="card status-card status-wide">
+					<p class="eyebrow">Calendar sync</p>
+					<h2>Recent failures</h2>
+					if page.CalendarFailureCount != "" {
+						<p class="status-value">{ page.CalendarFailureCount } total failures</p>
+					}
+					if len(page.CalendarFailures) == 0 {
+						<p class="empty">{ page.CalendarFailuresNote }</p>
+					} else {
+						<div class="scheduled-list">
+							for _, failure := range page.CalendarFailures {
+								<article class="scheduled-row">
+									<div>
+										<strong>{ failure.Name }</strong>
+										<p>{ failure.HostUserUID } · { failure.Result }</p>
+									</div>
+									<time>{ failure.LastSync }</time>
+								</article>
+							}
+						</div>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ StatusCard(label string, title string, value string) {
+	<div class="card status-card">
+		<p class="eyebrow">{ label }</p>
+		<h2>{ title }</h2>
+		<p class="status-value">{ value }</p>
+	</div>
+}
+
+templ OnboardingChecklist(title string, copy string, items []OnboardingChecklistItem) {
+	<section class="card onboarding-card" aria-label={ title }>
+		<div>
+			<p class="eyebrow">Onboarding</p>
+			<h2>{ title }</h2>
+			<p class="event-description">{ copy }</p>
+		</div>
+		<div class="onboarding-list">
+			for _, item := range items {
+				<article class="onboarding-item">
+					<div>
+						<strong>{ item.Label }</strong>
+						<p>{ item.Detail }</p>
+					</div>
+					if item.URL != "" {
+						<a class="onboarding-status" href={ templ.URL(item.URL) }>{ item.Status }</a>
+					} else {
+						<span class="onboarding-status">{ item.Status }</span>
+					}
+				</article>
+			}
+		</div>
+	</section>
+}
+
+templ WorkspacePage(workspace Workspace) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead(workspace.PageSlug + " workspace - GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">GoMeet workspace</p>
+						<h1>{ workspace.PageSlug } booking links</h1>
+						<p class="hero-copy">Create booking links, test the invitee flow, confirm SMTP delivery, and keep availability honest before you share the page.</p>
+					</div>
+					<div class="hero-actions">
+						<div class="pill">{ workspace.EventCount } event links</div>
+						if workspace.CanManageAdmin {
+							<a class="button secondary-button" href="/admin/status" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Status</a>
+							<a class="button secondary-button" href="/admin/users" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
+						}
+						<a class="button" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace/events/new") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Create event</a>
+					</div>
+				</section>
+					@OnboardingChecklist("Workspace launch checklist", "Use this as the short path from empty workspace to a tested public booking page. Admin-wide SMTP, public URL, and worker checks live on Status.", workspace.Onboarding)
+				<div class="layout">
+					<section class="events" aria-label="Event links">
+						if len(workspace.Events) == 0 {
+							<div class="card empty-workspace-card">
+								<p class="eyebrow">Start here</p>
+								<h2>Create your first booking link</h2>
+						<p class="event-description">Start with one real event. Add availability you would accept today, make the public page clear enough for an invitee, and book a test slot before sending the link to anyone else.</p>
+						<ul class="setup-checklist">
+							<li>Create your first event link with timezone and instructions</li>
+							<li>Add a calendar source if you want busy time synced</li>
+							<li>Configure SMTP, then verify the guest confirmation email arrives</li>
+							<li>Copy the public booking URL from the event card</li>
+							<li>Run one free or paid test booking before sharing widely</li>
+						</ul>
+								<a class="button" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace/events/new") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Create first event</a>
+							</div>
+						}
+						for _, event := range workspace.Events {
+							<article class="card event-card">
+								<div class="event-topline">
+									<p class="eyebrow">/{ event.Slug }</p>
+									<p class="event-meta">{ event.Duration }</p>
+								</div>
+								<h2>{ event.Name }</h2>
+								<p class="event-description">{ event.Description }</p>
+								<p class="event-meta">Hosted in { event.Timezone }.</p>
+								<div class="event-actions">
+									<a class="button" href={ templ.URL(event.BookingPath) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Open booking page</a>
+									<a class="button" href={ templ.URL(event.EditURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Edit</a>
+								</div>
+								<div class="public-url-copy" x-data="{ copied: false }">
+									<label class="public-url-field">
+										<span>Public booking URL</span>
+										<input readonly value={ event.PublicURL } x-ref="url"/>
+									</label>
+									<button class="copy-button" type="button" x-on:click="navigator.clipboard.writeText($refs.url.value); copied = true; setTimeout(() => copied = false, 1600)" x-text="copied ? 'Copied' : 'Copy'">Copy</button>
+								</div>
+							</article>
+						}
+					</section>
+					<aside class="preview-panel" aria-label="Availability preview">
+						<h2>Availability preview</h2>
+						<form class="preview-form" method="get" action={ templ.URL(workspace.PreviewURL) } data-preview-form data-preview-url={ workspace.PreviewURL } data-preview-target="#availability-preview" hx-get={ workspace.PreviewURL } hx-target="#availability-preview" hx-swap="innerHTML transition:true" hx-indicator="#availability-preview">
+							<input type="date" name="date" value={ workspace.Date }/>
+							<button type="submit">Refresh</button>
+						</form>
+						<div id="availability-preview">
+							@PreviewPartial(workspace.Preview)
+						</div>
+					</aside>
+				</div>
+				<section class="card scheduled-panel" aria-label="Scheduled meetings">
+					<div class="calendar-head">
+						<div>
+							<p class="eyebrow">{ workspace.ScheduledView }</p>
+							<h2>Scheduled meetings</h2>
+							<p class="event-meta">{ workspace.ScheduledTitle }</p>
+						</div>
+						<div class="view-switch" aria-label="Meeting view">
+							<a class="calendar-chip" href={ templ.URL(workspace.ScheduledUpcoming) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Upcoming</a>
+							<a class="calendar-chip" href={ templ.URL(workspace.ScheduledWeekURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Week</a>
+							<a class="calendar-chip" href={ templ.URL(workspace.ScheduledMonthURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Month</a>
+						</div>
+					</div>
+					if workspace.ScheduledPrevURL != "" || workspace.ScheduledNextURL != "" {
+						<div class="calendar-nav" aria-label="Meeting navigation">
+							if workspace.ScheduledPrevURL != "" {
+								<a class="calendar-chip" href={ templ.URL(workspace.ScheduledPrevURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Previous</a>
+							}
+							if workspace.ScheduledNextURL != "" {
+								<a class="calendar-chip" href={ templ.URL(workspace.ScheduledNextURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Next</a>
+							}
+						</div>
+					}
+					if len(workspace.PendingHolds) > 0 {
+						<div class="scheduled-list pending-holds-list">
+							<p class="eyebrow">Pending paid holds</p>
+							for _, meeting := range workspace.PendingHolds {
+								@ScheduledMeetingRow(meeting)
+							}
+						</div>
+					}
+					if len(workspace.Scheduled) == 0 {
+						<p class="empty">{ workspace.ScheduledEmpty }</p>
+					} else {
+						<div class="scheduled-list">
+							for _, meeting := range workspace.Scheduled {
+								@ScheduledMeetingRow(meeting)
+							}
+						</div>
+					}
+				</section>
+				<section id="calendar-sync" class="card calendar-sync-panel" aria-label="Calendar sync">
+					<div class="calendar-head">
+						<div>
+							<p class="eyebrow">iCal sources</p>
+							<h2>Calendar sync</h2>
+						</div>
+						<form method="post" action={ templ.URL(workspace.Calendar.SyncAction) }>
+							<input type="hidden" name="sync" value="all"/>
+							<button class="button secondary-button" type="submit">Sync all sources</button>
+						</form>
+					</div>
+					<p class="event-description">Calendar sync is manual in beta. Run Sync source or Sync all sources whenever external calendars change; imported busy times can go stale until the next successful sync.</p>
+				if workspace.Calendar.Message != "" {
+					<p class="form-status success-status">{ workspace.Calendar.Message }</p>
+				}
+					if workspace.Calendar.Error != "" {
+						<p class="form-status error-status">{ workspace.Calendar.Error }</p>
+					}
+					if len(workspace.Calendar.Sources) == 0 {
+						<p class="empty">No iCal sources saved yet. Paste a private iCal URL below, enable it, then run sync once to verify busy time imports.</p>
+					} else {
+						<div class="scheduled-list">
+							for _, source := range workspace.Calendar.Sources {
+								<article class="scheduled-row">
+									<div>
+										<strong>{ source.Name }</strong>
+										<p>{ source.URL }</p>
+									</div>
+									<dl class="meeting-details">
+										<div><dt>Status</dt><dd>{ source.Status }</dd></div>
+										<div><dt>Last sync</dt><dd>{ source.LastSync }</dd></div>
+										<div><dt>Last successful sync</dt><dd>{ source.LastSuccessfulSync }</dd></div>
+										<div><dt>Last failed sync</dt><dd>{ source.LastFailedSync }</dd></div>
+										<div><dt>Imported busy windows</dt><dd>{ source.ImportedBusyCount }</dd></div>
+									</dl>
+									if source.Warning != "" {
+										<p class="form-status error-status">{ source.Warning }</p>
+									}
+									<form class="calendar-sync-form" method="post" action={ templ.URL(workspace.Calendar.SaveAction) }>
+										<label class="field"><span>Name</span><input name="source_name" value={ source.Name } required/></label>
+										<label class="field"><span>iCal URL</span><input type="url" name="calendar_url" value={ source.URL } placeholder="https://example.com/calendar.ics"/></label>
+										<label class="checkbox-field"><input type="checkbox" name="enabled" checked?={ source.Enabled }/> <span>Enable calendar sync</span></label>
+										<div class="event-actions">
+											<button class="button" type="submit">Save calendar</button>
+											<button class="button secondary-button" type="submit" name="action" value="remove">Remove source</button>
+										</div>
+									</form>
+									<form method="post" action={ templ.URL(workspace.Calendar.SyncAction) }>
+										<input type="hidden" name="source_name" value={ source.Name }/>
+										<button class="button secondary-button" type="submit">Sync source</button>
+									</form>
+								</article>
+							}
+						</div>
+					}
+					<form class="calendar-sync-form" method="post" action={ templ.URL(workspace.Calendar.SaveAction) }>
+						<label class="field"><span>Name</span><input name="source_name" value="" placeholder="work" required/></label>
+						<label class="field"><span>iCal URL</span><input type="url" name="calendar_url" value="" placeholder="https://example.com/calendar.ics"/></label>
+						<label class="checkbox-field"><input type="checkbox" name="enabled"/> <span>Enable calendar sync</span></label>
+						<div class="event-actions">
+							<button class="button" type="submit">Add calendar source</button>
+						</div>
+					</form>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ ScheduledMeetingRow(meeting ScheduledBooking) {
+	<article class="scheduled-row">
+		<a class="scheduled-row-link" href={ templ.URL(meeting.DetailURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">
+			<div>
+				<strong>{ meeting.Customer }</strong>
+				<p>{ meeting.Event }</p>
+				if meeting.PaymentReference != "" {
+					<p>Payment reference: { meeting.PaymentReference }</p>
+				}
+			</div>
+			<time>{ meeting.Time }</time>
+			if meeting.HasPayment {
+				<span>{ meeting.Status } / payment: { meeting.Payment }</span>
+			} else {
+				<span>{ meeting.Status }</span>
+			}
+		</a>
+	</article>
+}
+
+templ WorkspaceBookingDetailPage(page BookingDetailPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Booking " + page.UID + " - GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">/{ page.PageSlug } workspace</p>
+						<h1>Booking details</h1>
+						<p class="hero-copy">{ page.Event } at { page.Time }</p>
+					</div>
+					<div class="hero-actions">
+						<a class="button" href={ templ.URL(page.BackURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+					</div>
+				</section>
+				<section class="card booking-detail-card">
+					<div class="booking-detail-grid">
+						<section>
+							<p class="eyebrow">Customer</p>
+							<dl class="meeting-details">
+								<div><dt>Name</dt><dd>{ page.CustomerName }</dd></div>
+								<div><dt>Email</dt><dd>{ page.CustomerEmail }</dd></div>
+								<div><dt>Phone</dt><dd>{ page.CustomerPhone }</dd></div>
+							</dl>
+						</section>
+						<section>
+							<p class="eyebrow">Booking</p>
+							<dl class="meeting-details">
+								<div><dt>Status</dt><dd>{ page.Status }</dd></div>
+								if page.HasPayment {
+									<div><dt>Payment</dt><dd>{ page.PaymentStatus }</dd></div>
+									if page.PaymentReference != "-" {
+										<div><dt>Payment reference/note</dt><dd>{ page.PaymentReference }</dd></div>
+									}
+									if page.PaymentExpiry != "" {
+										<div><dt>Payment hold expires</dt><dd>{ page.PaymentExpiry }</dd></div>
+									}
+									if page.ConfirmedAt != "" {
+										<div><dt>Payment confirmed</dt><dd>{ page.ConfirmedAt }</dd></div>
+									}
+									if page.ConfirmedBy != "-" {
+										<div><dt>Confirmed by</dt><dd>{ page.ConfirmedBy }</dd></div>
+									}
+								}
+								<div><dt>Created</dt><dd>{ page.CreatedAt }</dd></div>
+							</dl>
+						</section>
+					</div>
+					<section class="booking-detail-section">
+						<p class="eyebrow">Notes</p>
+						<p class="detail-copy">{ page.Notes }</p>
+					</section>
+					if page.PaymentInstructions != "" && page.Status == "pending" && page.PaymentStatus == "pending" {
+						<section class="booking-detail-section payment-instructions">
+							<p class="eyebrow">Payment instructions</p>
+							<p class="detail-copy">{ page.PaymentInstructions }</p>
+						</section>
+					}
+					if page.ConfirmUnavailable != "" {
+						<section class="booking-detail-section">
+							<p class="eyebrow">Manual payment confirmation</p>
+							<p class="detail-copy">{ page.ConfirmUnavailable }</p>
+						</section>
+					}
+					if len(page.PaymentEvents) > 0 {
+						<section class="booking-detail-section">
+							<p class="eyebrow">Payment history</p>
+							<ul class="guest-status-list">
+								for _, event := range page.PaymentEvents {
+									<li><span>{ event.CreatedAt } - { event.Type }<br/>{ event.Message }</span><strong>{ event.Actor }</strong></li>
+								}
+							</ul>
+						</section>
+					}
+					<section class="booking-detail-section">
+						<p class="eyebrow">Guests</p>
+						if len(page.Guests) == 0 {
+							<p class="detail-copy">No guests.</p>
+						} else {
+							<ul class="guest-status-list">
+								for _, guest := range page.Guests {
+									<li><span>{ guest.Email }</span><strong>{ guest.Status }</strong></li>
+								}
+							</ul>
+						}
+					</section>
+					if page.CanConfirm || page.CanCancel {
+						<div class="booking-detail-actions">
+							if page.CanConfirm {
+								<form method="post" action={ templ.URL(page.ConfirmAction) }>
+									<button class="button" type="submit">Confirm payment</button>
+								</form>
+							}
+							if page.CanCancel {
+								<form method="post" action={ templ.URL(page.CancelAction) }>
+									<button class="button secondary-button" type="submit">Cancel booking</button>
+								</form>
+							}
+						</div>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ PreviewPartial(preview Preview) {
+	<p class="preview-date">Showing open slots for { preview.Date }</p>
+	if len(preview.Events) == 0 {
+		<div class="empty">No event links to preview.</div>
+	}
+	for _, event := range preview.Events {
+		<section class="preview-event">
+			<h3>{ event.Name }</h3>
+			if event.Error != "" {
+				<p class="empty">{ event.Error }</p>
+			} else if len(event.Slots) == 0 {
+				<p class="empty">No open slots on this date.</p>
+			} else {
+				<ul class="slots">
+					for _, slot := range event.Slots {
+						<li>{ slot }</li>
+					}
+				</ul>
+			}
+		</section>
+	}
+}
+
+templ EventConfigFormPage(page EventFormPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead(page.Title + " - GoMeet")
+		<body>
+			<main class="workspace">
+				<section class="hero">
+					<div>
+						<p class="eyebrow">/{ page.PageSlug } workspace</p>
+						<h1>{ page.Title }</h1>
+					</div>
+					<div class="hero-actions">
+						<a class="button" href={ templ.URL("/app/pages/" + page.PageSlug + "/workspace") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+					</div>
+				</section>
+				<section class="card event-form-card">
+					if page.Error != "" {
+						<p class="empty">{ page.Error }</p>
+					}
+					<form class="event-config-form" method="post" action={ templ.URL(page.Action) } x-data="{ paid: false }" x-init="paid = $refs.paid.checked">
+						<input type="hidden" name="host_user_uid" value={ page.Form.HostUserUID }/>
+						<div class="form-grid">
+						<label class="field field-wide">
+							<span>Name</span>
+							<input name="name" value={ page.Form.Name } required/>
+						</label>
+						<label class="field field-wide">
+							<span>Description</span>
+							<textarea name="description" rows="4" placeholder="What should people know before booking?">{ page.Form.Description }</textarea>
+						</label>
+						<label class="field field-wide">
+							<span>Additional info prompt</span>
+							<input name="invitee_question" value={ page.Form.InviteeQuestion } placeholder="Additional info"/>
+							<small>Shown above the optional note field on the booking confirmation step.</small>
+						</label>
+						<label class="field field-wide">
+							<span>Default additional info text</span>
+							<textarea name="invitee_question_default" rows="3" placeholder="Optional prefilled text for invitees to edit.">{ page.Form.InviteeDefault }</textarea>
+						</label>
+						<label class="field">
+							<span>Timezone</span>
+							<select name="timezone" required>
+								for _, timezone := range page.TimezoneOptions {
+									if timezone == page.Form.Timezone {
+										<option value={ timezone } selected>{ timezone }</option>
+									} else {
+										<option value={ timezone }>{ timezone }</option>
+									}
+								}
+							</select>
+						</label>
+						<label class="field">
+							<span>Meeting length</span>
+							<input type="number" name="duration_minutes" value={ page.Form.DurationMinutes } required/>
+							<small>How long each booked meeting lasts.</small>
+						</label>
+						<label class="field">
+							<span>Start time spacing</span>
+							<input type="number" name="slot_interval_minutes" value={ page.Form.SlotIntervalMinutes } required/>
+							<small>How far apart available start times are shown.</small>
+						</label>
+						<label class="field">
+							<span>Buffer before minutes</span>
+							<input type="number" name="buffer_before_minutes" value={ page.Form.BufferBeforeMinutes } required/>
+						</label>
+						<label class="field">
+							<span>Buffer after minutes</span>
+							<input type="number" name="buffer_after_minutes" value={ page.Form.BufferAfterMinutes } required/>
+						</label>
+						<label class="field">
+							<span>Min notice minutes</span>
+							<input type="number" name="min_notice_minutes" value={ page.Form.MinNoticeMinutes } required/>
+						</label>
+						<label class="field">
+							<span>Max future minutes</span>
+							<input type="number" name="max_future_minutes" value={ page.Form.MaxFutureMinutes } required/>
+						</label>
+						<label class="field checkbox-field">
+							<span>Paid</span>
+							if page.Form.Paid {
+								<input type="checkbox" name="paid" value="1" checked x-ref="paid" x-model="paid"/>
+							} else {
+								<input type="checkbox" name="paid" value="1" x-ref="paid" x-model="paid"/>
+							}
+						</label>
+						<label class="field" x-show="paid" x-cloak>
+							<span>Price cents</span>
+							<input type="number" name="price_cents" value={ page.Form.PriceCents }/>
+						</label>
+						<label class="field" x-show="paid" x-cloak>
+							<span>Currency</span>
+							<input name="currency" value={ page.Form.Currency }/>
+						</label>
+						<label class="field" x-show="paid" x-cloak>
+							<span>Payment TTL minutes</span>
+							<input type="number" name="payment_ttl_minutes" value={ page.Form.PaymentTTLMinutes }/>
+						</label>
+						<label class="field field-wide" x-show="paid" x-cloak>
+							<span>Payment instructions</span>
+							<textarea name="payment_instructions" rows="4" placeholder="Bank transfer details, payment link, or what the invitee should do next.">{ page.Form.PaymentInstructions }</textarea>
+							<small>Shown to invitees after paid bookings and to admins while payment is pending.</small>
+						</label>
+						</div>
+						<div class="availability-heading">
+							<h2>Availability</h2>
+							<p>Leave both times blank to disable a day. Add another range when a day has a break.</p>
+						</div>
+						<div class="availability-week" data-availability-week>
+							for _, day := range page.Form.AvailabilityDays {
+								<section class="availability-day" data-availability-day={ day.Weekday }>
+									<div class="availability-day-head">
+										<h3>{ day.Weekday }</h3>
+										<button class="button secondary-button" type="button" data-add-availability>Add range</button>
+									</div>
+									<div class="availability-ranges" data-availability-ranges>
+										for _, row := range day.Rows {
+											<div class="availability-row">
+												<input type="hidden" name="availability_weekday" value={ day.Weekday }/>
+												<label class="field">
+													<span>Start</span>
+													<input name="availability_start" value={ row.Start } placeholder="09:00"/>
+												</label>
+												<label class="field">
+													<span>End</span>
+													<input name="availability_end" value={ row.End } placeholder="17:00"/>
+												</label>
+												<button class="button remove-range" type="button" data-remove-availability>Remove</button>
+											</div>
+										}
+									</div>
+								</section>
+							}
+						</div>
+						<button class="button" type="submit">Save event</button>
+					</form>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ PublicBookingPage(page BookingPage) {
+	<!doctype html>
+	<html lang="en">
+			@AppHead(page.Name + " - GoMeet")
+		<body>
+			<main class="workspace public-page">
+				<section class="card booking-shell">
+					<aside class="booking-summary booking-details-region">
+						<p class="eyebrow">Booking details</p>
+						<h2>{ page.Name }</h2>
+						<p class="event-description">{ page.Description }</p>
+						<p class="event-meta">Hosted by { page.PageName }.</p>
+						<p class="event-meta">{ page.Duration } appointment. { page.TimezoneCopy }</p>
+						<div class="trust-copy">
+							<p>{ page.TrustCopy }</p>
+							<p>{ page.PolicyCopy }</p>
+							<p>{ page.ContactCopy }</p>
+						</div>
+					if page.Paid {
+						<p class="price-callout">Payment required: { page.Price }</p>
+						<p class="event-meta">Payment is manual and host-confirmed. After you submit, this time is held while you complete payment and share the requested payment reference.</p>
+					} else {
+						<p class="event-meta">No payment is required. Submit the form to confirm your booking.</p>
+					}
+					</aside>
+					<div id="booking-calendar" class="booking-calendar-frame">
+						@BookingCalendarPartial(page.Calendar)
+					</div>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+
+templ BookingCalendarPartial(calendar BookingCalendar) {
+	<form class="booking-form booking-flow" method="post" action={ templ.URL(calendar.BookURL) } data-calendar-target data-booking-flow x-data={ bookingFlowData(calendar) }>
+		<section class="booking-calendar-region calendar-view">
+			<div class="calendar-head">
+				<div>
+					<p class="eyebrow">Availability</p>
+					if calendar.View == "week" {
+						<h2>{ calendar.Week.Title }</h2>
+					} else {
+						<h2>{ calendar.Month.Title }</h2>
+					}
+				</div>
+				<div class="view-switch" aria-label="Calendar view">
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.PageURL + "?view=month&date=" + calendar.Day.Date) } data-calendar-url={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-get={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=month&date=" + calendar.Day.Date }>Month</a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.PageURL + "?view=week&date=" + calendar.Day.Date) } data-calendar-url={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-get={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=week&date=" + calendar.Day.Date }>Week</a>
+				</div>
+			</div>
+			<div class="calendar-nav" aria-label="Calendar navigation">
+				if calendar.View == "week" {
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Week.PreviousURL) } data-calendar-url={ calendar.Week.PreviousPartial } hx-get={ calendar.Week.PreviousPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Week.PreviousURL }>Previous week</a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Week.NextURL) } data-calendar-url={ calendar.Week.NextPartial } hx-get={ calendar.Week.NextPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Week.NextURL }>Next week</a>
+				} else {
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Month.PreviousURL) } data-calendar-url={ calendar.Month.PreviousPartial } hx-get={ calendar.Month.PreviousPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Month.PreviousURL }>Previous month</a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Month.NextURL) } data-calendar-url={ calendar.Month.NextPartial } hx-get={ calendar.Month.NextPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Month.NextURL }>Next month</a>
+				}
+			</div>
+			if calendar.View == "week" {
+				@BookingWeekPartial(calendar.Week)
+			} else {
+				@BookingMonthPartial(calendar.Month)
+			}
+		</section>
+		<section class="booking-panel booking-panel-region" data-slot-step>
+			if calendar.View == "week" {
+				<div class="day-slots week-form-note">
+					<p class="eyebrow">Available hours</p>
+					<p class="event-description">Choose a time from the week calendar.</p>
+				</div>
+			} else {
+				@BookingSlotsPartial(calendar.Day)
+			}
+		</section>
+		<section class="booking-confirmation" data-confirmation-step x-bind:hidden="!confirming" x-show="confirming">
+			if calendar.Error != "" {
+				<p class="form-status error-status">{ calendar.Error }</p>
+			}
+			<aside class="booking-confirmation-summary">
+				<p class="eyebrow">Confirm meeting</p>
+				<h2>{ calendar.EventName }</h2>
+					<dl class="meeting-details">
+						<div><dt>Date</dt><dd data-selected-date>-</dd></div>
+						<div><dt>Time</dt><dd><span data-selected-time>-</span></dd></div>
+						<div><dt>Meeting type</dt><dd>{ calendar.Duration }</dd></div>
+						<div><dt>Timezone</dt><dd>{ calendar.Timezone }</dd></div>
+					</dl>
+					if calendar.Paid {
+						<p class="event-meta">Submitting this form holds the selected time while you complete manual payment. The host confirms payment before the booking is fully confirmed.</p>
+					} else {
+						<p class="event-meta">Submitting this form confirms your booking. No payment is required.</p>
+					}
+					if calendar.PaymentInstructions != "" {
+						<section class="payment-instructions">
+							<p class="eyebrow">Payment instructions</p>
+							<p>{ calendar.PaymentInstructions }</p>
+						</section>
+					}
+				</aside>
+			<div class="booking-confirmation-form">
+				<label class="field">
+					<span>Name</span>
+					<input name="customer_name" autocomplete="name" value={ calendar.CustomerName } required/>
+				</label>
+				<label class="field">
+					<span>Email</span>
+					<input type="email" name="customer_email" autocomplete="email" value={ calendar.CustomerEmail } required/>
+				</label>
+				<label class="field">
+					<span>Phone <small>optional</small></span>
+					<input name="customer_phone" autocomplete="tel" value={ calendar.CustomerPhone }/>
+				</label>
+				<label class="field">
+					<span>{ calendar.InviteeQuestion } <small>optional</small></span>
+					<textarea name="customer_notes" rows="5">{ calendar.CustomerNotes }</textarea>
+				</label>
+				<div class="guest-list" data-guest-list>
+					for _, email := range calendar.GuestEmails {
+						<label class="field">
+							<span>Guest email <small>optional</small></span>
+							<input type="email" name="guest_email" value={ email }/>
+						</label>
+					}
+				</div>
+				<button class="text-button" type="button" data-add-guest>Add guest</button>
+				<div class="confirmation-actions">
+					<button class="button secondary-button" type="button" data-booking-back x-on:click="backToSlots()">Back</button>
+					if calendar.Paid {
+						<button class="button" type="submit">Hold this time</button>
+					} else {
+						<button class="button" type="submit">Confirm booking</button>
+					}
+				</div>
+			</div>
+		</section>
+	</form>
+}
+
+templ BookingMonthPartial(month MonthCalendar) {
+	<div class="month-grid" aria-label="Available days">
+		for _, day := range month.Days {
+			if day.Available {
+				<a class={ calendarDayClass(day) } href={ templ.URL(day.URL) } data-calendar-link data-calendar-url={ day.PartialURL } hx-get={ day.PartialURL } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ day.URL }>
+					<span>{ day.Weekday }</span>
+					<strong>{ day.DayNumber }</strong>
+				</a>
+			} else {
+				<span class={ calendarDayClass(day) } aria-disabled="true">
+					<span>{ day.Weekday }</span>
+					<strong>{ day.DayNumber }</strong>
+				</span>
+			}
+		}
+	</div>
+}
+
+templ BookingWeekPartial(week WeekCalendar) {
+	<div class="week-grid" aria-label="Available week">
+		for _, day := range week.Days {
+			<section class="week-day">
+				<h3>{ day.Weekday } <span>{ day.DayNumber }</span></h3>
+				if day.Error != "" {
+					<p class="empty">{ day.Error }</p>
+				} else if len(day.Slots) == 0 {
+					<p class="empty">No open slots.</p>
+				} else {
+					<div class="week-slots">
+						for _, slot := range day.Slots {
+							<label class="compact-slot">
+								<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ day.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
+								<span>{ slot.Label }</span>
+							</label>
+						}
+					</div>
+				}
+			</section>
+		}
+	</div>
+}
+
+templ BookingSlotsPartial(selector SlotSelector) {
+	<div class="day-slots">
+		<div class="calendar-head">
+			<div>
+				<p class="eyebrow">Available hours</p>
+				<h2>{ selector.Date }</h2>
+			</div>
+		</div>
+		if selector.Error != "" {
+			<p class="empty">{ selector.Error }</p>
+		} else if len(selector.Slots) == 0 {
+			<p class="empty">No open slots on this date.</p>
+		} else {
+			<div class="slot-options">
+				for _, slot := range selector.Slots {
+					<label class="slot-option">
+						<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ selector.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
+						<span class="slot-time">{ slot.Label }</span>
+						<span class="slot-state">Available</span>
+					</label>
+				}
+			</div>
+		}
+	</div>
+}
+
+templ BookingSuccessPage(success BookingSuccess) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Booking " + success.Status + " - GoMeet")
+		<body>
+			<main class="workspace booking-public">
+				<section class="card booking-card success-card">
+					<p class="eyebrow">Booking { success.Status }</p>
+					if success.HoldExpired {
+						<h1>Hold expired</h1>
+						<p class="hero-copy">{ success.CustomerName }, the payment hold for { success.Start }-{ success.End } has expired, so this time is no longer reserved.</p>
+					} else if success.PendingPayment {
+						<h1>Your time is held</h1>
+						<p class="hero-copy">{ success.CustomerName }, we are holding { success.Start }-{ success.End } while your manual payment is pending.</p>
+					} else {
+						if success.Paid {
+							<h1>Your booking is confirmed</h1>
+							<p class="hero-copy">{ success.CustomerName }, your paid booking is confirmed for { success.Start }-{ success.End }.</p>
+						} else {
+							<h1>You're booked</h1>
+							<p class="hero-copy">{ success.CustomerName }, your free booking is confirmed for { success.Start }-{ success.End }.</p>
+						}
+					}
+					if success.PendingPayment {
+						<p class="event-meta">Payment status: { success.PaymentStatus }. Your time is held while payment is pending. The host or admin will confirm your payment manually before the booking is fully confirmed.</p>
+						if success.PaymentExpiry != "" {
+							<p class="event-meta">Please complete payment before { success.PaymentExpiry } so the hold does not expire.</p>
+						}
+						if success.PaymentInstructions != "" {
+							<section class="payment-instructions">
+								<p class="eyebrow">Payment instructions</p>
+								<p>{ success.PaymentInstructions }</p>
+							</section>
+						}
+					} else if success.HoldExpired {
+						<p class="event-meta">Payment status: { success.PaymentStatus }. The host cannot confirm payment after the hold expires.</p>
+					} else if success.HasPayment {
+						<p class="event-meta">Payment status: { success.PaymentStatus }. The host has confirmed payment.</p>
+					}
+					<div class="success-actions">
+						if success.HoldExpired && success.BookAnotherURL != "" {
+							<a class="button" href={ templ.URL(success.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
+						} else {
+							<a class="button" href={ templ.URL(success.ManageURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Manage booking</a>
+						}
+						if !success.HoldExpired && success.BookAnotherURL != "" {
+							<a class="button secondary-button" href={ templ.URL(success.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
+						}
+					</div>
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ BookingCancelPageView(page BookingCancelPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Manage booking - GoMeet")
+		<body>
+			<main class="workspace booking-public">
+				<section class="card booking-card success-card">
+					if page.Cancelled {
+						<p class="eyebrow">Booking cancelled</p>
+						<h1>Your booking is cancelled</h1>
+						<p class="hero-copy">{ page.CustomerName }, this booking for { page.Start }-{ page.End } has been cancelled.</p>
+						if page.BookAnotherURL != "" {
+							<a class="button" href={ templ.URL(page.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
+						}
+					} else {
+						<p class="eyebrow">Manage booking</p>
+						if page.HoldExpired {
+							<h1>Hold expired</h1>
+							<p class="hero-copy">{ page.CustomerName }, the payment hold for { page.Start }-{ page.End } has expired, so this time is no longer reserved.</p>
+						} else if page.HasPayment && page.Status == "pending" && page.PaymentStatus == "pending" {
+							<h1>Your time is held</h1>
+							<p class="hero-copy">{ page.CustomerName }, we are holding { page.Start }-{ page.End } while your manual payment is pending.</p>
+						} else {
+							<h1>Need to make a change?</h1>
+							<p class="hero-copy">{ page.CustomerName }, your booking is scheduled for { page.Start }-{ page.End }.</p>
+						}
+						if page.HasPayment {
+							<p class="event-meta">Status: { page.Status } / payment: { page.PaymentStatus }</p>
+							if page.PaymentExpiry != "" {
+								<p class="event-meta">Payment deadline: { page.PaymentExpiry }. The host can confirm payment until this hold expires.</p>
+							}
+						} else {
+							<p class="event-meta">Status: { page.Status }</p>
+						}
+						if page.CanSubmitPaymentReference {
+							<form class="booking-form" method="post" action={ templ.URL(page.PaymentReferenceURL) }>
+								<label class="field">
+									<span>Payment reference or note <small>optional</small></span>
+									<textarea name="payment_reference" rows="4" placeholder="Transfer title, reference number, or a note for the host.">{ page.PaymentReference }</textarea>
+								</label>
+								<button class="button" type="submit">Save payment reference</button>
+							</form>
+						}
+						if page.HoldExpired {
+							<p class="event-meta">This payment hold can no longer be changed.</p>
+							if page.BookAnotherURL != "" {
+								<a class="button" href={ templ.URL(page.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
+							}
+						} else if page.CanManage {
+							<div class="success-actions">
+								<a class="button" href={ templ.URL(page.RescheduleURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Reschedule</a>
+							</div>
+							<form method="post" action={ templ.URL(page.CancelURL) }>
+								<button class="button secondary-button" type="submit">Cancel this booking</button>
+							</form>
+						} else {
+							<p class="event-meta">This booking can no longer be changed.</p>
+						}
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ BookingReschedulePageView(page BookingReschedulePage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Reschedule booking - GoMeet")
+		<body>
+			<main class="workspace booking-public">
+				<section class="card booking-card success-card">
+					if page.Rescheduled {
+						<p class="eyebrow">Booking rescheduled</p>
+						<h1>Your booking is rescheduled</h1>
+						<p class="hero-copy">{ page.CustomerName }, your new time is { page.CurrentStart }-{ page.CurrentEnd }.</p>
+					} else {
+						<p class="eyebrow">Reschedule booking</p>
+						<h1>Choose a new time</h1>
+						<p class="hero-copy">{ page.CustomerName }, your current booking is { page.CurrentStart }-{ page.CurrentEnd }.</p>
+						<form method="get" action={ templ.URL(page.DateURL) }>
+							<input type="hidden" name="token" value={ page.Token }/>
+							<label class="field">
+								<span>Date</span>
+								<input type="date" name="date" value={ page.Date } required/>
+							</label>
+							<button class="button secondary-button" type="submit">Show times</button>
+						</form>
+						if page.Error != "" {
+							<p class="empty">{ page.Error }</p>
+						} else if len(page.Slots) == 0 {
+							<p class="empty">No open slots on this date.</p>
+						} else {
+							<form method="post" action={ templ.URL(page.RescheduleURL) }>
+								<div class="slot-options">
+									for _, slot := range page.Slots {
+										<label class="slot-option">
+											<input type="radio" name="start_at" value={ slot.StartAt } required/>
+											<span class="slot-time">{ slot.Label }</span>
+											<span class="slot-state">Available</span>
+										</label>
+									}
+								</div>
+								<button class="button" type="submit">Reschedule booking</button>
+							</form>
+						}
+					}
+					if page.BookAnotherURL != "" {
+						<div class="success-actions">
+						<a class="button secondary-button" href={ templ.URL(page.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
+						</div>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ PublicErrorPageView(page PublicErrorPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead(page.Title + " - GoMeet")
+		<body>
+			<main class="workspace booking-public">
+				<section class="card booking-card success-card">
+					<p class="eyebrow">Booking link</p>
+					<h1>{ page.Title }</h1>
+					<p class="hero-copy">{ page.Message }</p>
+					if page.BookAnotherURL != "" {
+						<a class="button" href={ templ.URL(page.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}

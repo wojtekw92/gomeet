@@ -1,0 +1,212 @@
+package httpapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"gomeet/internal/auth"
+)
+
+func TestSetupAvailableOnlyWhenNoAdminExists(t *testing.T) {
+	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
+	req := httptest.NewRequest(http.MethodGet, "/setup", nil)
+	recorder := httptest.NewRecorder()
+
+	newSetupHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if !strings.Contains(recorder.Body.String(), "Create the first admin") {
+		t.Fatalf("body = %q, want setup form", recorder.Body.String())
+	}
+}
+
+func TestSetupDisabledAfterAdminExists(t *testing.T) {
+	repo := &recordingBookingRepository{adminCount: 1, adminCountSet: true}
+	req := httptest.NewRequest(http.MethodGet, "/setup", nil)
+	recorder := httptest.NewRecorder()
+
+	newSetupHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNotFound)
+	}
+}
+
+func TestSetupSuccessCreatesSecureSessionCookieWhenConfigured(t *testing.T) {
+	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
+	form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret"}}
+	req := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newSetupHandler(repo, true).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	assertSessionCookie(t, recorder, false, true)
+}
+
+func TestLoginSuccessCreatesSessionCookie(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	form := url.Values{"email": {"admin@example.com"}, "password": {"secret"}}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	if got := recorder.Header().Get("Location"); got != "/app/pages/default/workspace" {
+		t.Fatalf("Location = %q, want default workspace", got)
+	}
+	assertSessionCookie(t, recorder, false, false)
+	if len(repo.sessions) != 1 {
+		t.Fatalf("sessions = %d, want 1", len(repo.sessions))
+	}
+}
+
+func TestLoginFailureDoesNotCreateSession(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	form := url.Values{"email": {"admin@example.com"}, "password": {"wrong"}}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+	}
+	if len(repo.sessions) != 0 {
+		t.Fatalf("sessions = %d, want 0", len(repo.sessions))
+	}
+	if len(recorder.Result().Cookies()) != 0 {
+		t.Fatalf("cookies = %#v, want none", recorder.Result().Cookies())
+	}
+}
+
+func TestLoginSanitizesNextRedirect(t *testing.T) {
+	tests := []struct {
+		name string
+		next string
+		want string
+	}{
+		{name: "valid relative", next: "/app/pages/default/workspace?tab=bookings", want: "/app/pages/default/workspace?tab=bookings"},
+		{name: "external URL", next: "https://evil.example/app", want: "/app/pages/default/workspace"},
+		{name: "protocol relative", next: "//evil.example/app", want: "/app/pages/default/workspace"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &recordingBookingRepository{}
+			form := url.Values{"email": {"admin@example.com"}, "password": {"secret"}}
+			req := httptest.NewRequest(http.MethodPost, "/login?next="+url.QueryEscape(tt.next), strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			recorder := httptest.NewRecorder()
+
+			newLoginHandler(repo, false).ServeHTTP(recorder, req)
+
+			if recorder.Code != http.StatusSeeOther {
+				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+			}
+			if got := recorder.Header().Get("Location"); got != tt.want {
+				t.Fatalf("Location = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoginSuccessCreatesSecureSessionCookieWhenConfigured(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	form := url.Values{"email": {"admin@example.com"}, "password": {"secret"}}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newLoginHandler(repo, true).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	assertSessionCookie(t, recorder, false, true)
+}
+
+func TestLogoutDeletesSessionAndCookie(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	token := "test-session"
+	repo.sessions = map[string]auth.CurrentUser{
+		auth.HashSessionToken(token): {ID: 1, Email: "admin@example.com", Name: "Admin", IsAdmin: true},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	recorder := httptest.NewRecorder()
+
+	newLogoutHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	if got := recorder.Header().Get("Location"); got != "/login" {
+		t.Fatalf("Location = %q, want /login", got)
+	}
+	if len(repo.sessions) != 0 {
+		t.Fatalf("sessions = %d, want 0", len(repo.sessions))
+	}
+	assertSessionCookie(t, recorder, true, false)
+}
+
+func TestLogoutDeletesSecureSessionCookieWhenConfigured(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	token := "test-session"
+	repo.sessions = map[string]auth.CurrentUser{
+		auth.HashSessionToken(token): {ID: 1, Email: "admin@example.com", Name: "Admin", IsAdmin: true},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	recorder := httptest.NewRecorder()
+
+	newLogoutHandler(repo, true).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	assertSessionCookie(t, recorder, true, true)
+}
+
+func assertSessionCookie(t *testing.T, recorder *httptest.ResponseRecorder, deleted bool, secure bool) {
+	t.Helper()
+	cookies := recorder.Result().Cookies()
+	for _, cookie := range cookies {
+		if cookie.Name != sessionCookieName {
+			continue
+		}
+		if !cookie.HttpOnly {
+			t.Fatalf("session cookie HttpOnly = false, want true")
+		}
+		if cookie.Path != "/" {
+			t.Fatalf("session cookie Path = %q, want /", cookie.Path)
+		}
+		if cookie.Secure != secure {
+			t.Fatalf("session cookie Secure = %t, want %t", cookie.Secure, secure)
+		}
+		if deleted && cookie.MaxAge != -1 {
+			t.Fatalf("deleted session cookie MaxAge = %d, want -1", cookie.MaxAge)
+		}
+		if !deleted && cookie.Value == "" {
+			t.Fatalf("session cookie value is empty")
+		}
+		if !strings.Contains(recorder.Header().Get("Set-Cookie"), "SameSite=Lax") {
+			t.Fatalf("Set-Cookie = %q, want SameSite=Lax", recorder.Header().Get("Set-Cookie"))
+		}
+		return
+	}
+	t.Fatalf("session cookie not set; cookies = %#v", cookies)
+}
