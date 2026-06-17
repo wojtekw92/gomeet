@@ -90,7 +90,7 @@ func TestBuildWorkspaceScheduledWeekUsesMondayStartBoundaries(t *testing.T) {
 	if workspace.Scheduled[0].HasPayment || workspace.Scheduled[0].Payment != "" {
 		t.Fatalf("free booking payment state = %#v, want none", workspace.Scheduled[0])
 	}
-	if !workspace.Scheduled[1].HasPayment || !strings.Contains(workspace.Scheduled[1].Payment, "pending") || !strings.Contains(workspace.Scheduled[1].Payment, "hold expires") {
+	if !workspace.Scheduled[1].HasPayment || !strings.Contains(workspace.Scheduled[1].Payment, "Waiting for host confirmation") || !strings.Contains(workspace.Scheduled[1].Payment, "hold expires") {
 		t.Fatalf("paid pending booking payment state = %#v, want payment hold", workspace.Scheduled[1])
 	}
 }
@@ -186,7 +186,7 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	if !strings.Contains(workspaceRecorder.Body.String(), "Sales Intro") || !strings.Contains(workspaceRecorder.Body.String(), "/ui/assets/style.css") {
 		t.Fatalf("workspace body missing expected content: %s", workspaceRecorder.Body.String())
 	}
-	for _, want := range []string{`/ui/assets/htmx.min.js`, `/ui/assets/alpine.min.js`, `hx-get="/app/pages/sales/workspace/preview"`, `hx-swap="innerHTML transition:true"`, `x-data="{ copied: false }"`, `x-text="copied ?`, `Workspace launch checklist`} {
+	for _, want := range []string{`/ui/assets/htmx.min.js`, `/ui/assets/alpine.min.js`, `hx-get="/app/pages/sales/workspace/preview"`, `hx-swap="innerHTML transition:true"`, `x-data="{ copied: false }"`, `x-text="copied ?`, `Workspace ready to share checklist`} {
 		if !strings.Contains(workspaceRecorder.Body.String(), want) {
 			t.Fatalf("workspace missing interactive enhancement %q: %s", want, workspaceRecorder.Body.String())
 		}
@@ -203,7 +203,7 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 		t.Fatalf("workspace missing compact booking detail link: %s", workspaceRecorder.Body.String())
 	}
 	body := workspaceRecorder.Body.String()
-	if !strings.Contains(body, "Pending paid holds") || !strings.Contains(body, "pending / payment: pending (hold expires") || !strings.Contains(body, "Payment reference: transfer ABC-123") {
+	if !strings.Contains(body, "Pending paid holds") || !strings.Contains(body, "Pending hold / payment: Waiting for host confirmation (hold expires") || !strings.Contains(body, "Reference submitted, waiting for host confirmation") || !strings.Contains(body, "Payment reference: transfer ABC-123") {
 		t.Fatalf("workspace missing pending payment hold state/reference: %s", body)
 	}
 	if strings.Index(body, "Katherine Johnson") > strings.Index(body, "Grace Hopper") {
@@ -239,7 +239,7 @@ func TestHandlerServesEmptyWorkspaceOnboarding(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Create your first booking link", "Workspace launch checklist", "First event created", "Booking link copied and tested", "Calendar synced", "Paid flow tested", "Create first event", "Add a calendar source", "Configure SMTP", "Copy the public booking URL", "Run one free or paid test booking", "/app/pages/sales/workspace/events/new"} {
+	for _, want := range []string{"Not ready to share", "Create your first booking link", "Workspace ready to share checklist", "First event created", "Signed-out test booking completed", "Calendar sync", "Paid flow", "Create first event", "Add a calendar source", "Configure SMTP", "Copy the public booking URL", "Run one free or paid test booking", "/app/pages/sales/workspace/events/new"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("empty workspace missing %q: %s", want, recorder.Body.String())
 		}
@@ -248,13 +248,30 @@ func TestHandlerServesEmptyWorkspaceOnboarding(t *testing.T) {
 
 func TestBuildWorkspaceOnboardingChecklistTracksLaunchWork(t *testing.T) {
 	now := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
-	items := BuildWorkspaceOnboardingChecklist("sales", []booking.EventConfig{paidEventConfig()}, []CalendarSource{{Enabled: true, LastSync: "2026-01-12 08:00"}}, []booking.Booking{{PaymentStatus: booking.PaymentStatusPaid, Start: now, End: now.Add(30 * time.Minute)}})
+	items := BuildWorkspaceOnboardingChecklist("sales", []booking.EventConfig{paidEventConfig()}, []CalendarSource{{Enabled: true, LastSuccessfulSync: "2026-01-12 08:00"}}, []booking.Booking{{Status: booking.BookingStatusConfirmed, PaymentStatus: booking.PaymentStatusPaid, Start: now, End: now.Add(30 * time.Minute)}})
 
-	for _, want := range []string{"First event created", "Booking link copied and tested", "Calendar synced", "Paid flow tested"} {
+	for _, want := range []string{"First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed"} {
 		item, ok := onboardingItem(items, want)
-		if !ok || !item.Done {
+		if !ok || !item.Done || item.Status != "Verified" {
 			t.Fatalf("checklist item %q = %#v, want done in %#v", want, item, items)
 		}
+	}
+}
+
+func TestBuildWorkspaceOnboardingChecklistShowsNotReadyAndOptionalFlows(t *testing.T) {
+	items := BuildWorkspaceOnboardingChecklist("sales", []booking.EventConfig{validEventConfig()}, nil, nil)
+
+	bookingItem, ok := onboardingItem(items, "Signed-out test booking completed")
+	if !ok || bookingItem.Done || bookingItem.Status != "Not ready" {
+		t.Fatalf("booking item = %#v in %#v, want not ready", bookingItem, items)
+	}
+	calendarItem, ok := onboardingItem(items, "Calendar sync")
+	if !ok || !calendarItem.Done || calendarItem.Status != "Not needed" {
+		t.Fatalf("calendar item = %#v in %#v, want not needed", calendarItem, items)
+	}
+	paidItem, ok := onboardingItem(items, "Paid flow")
+	if !ok || !paidItem.Done || paidItem.Status != "Not needed" {
+		t.Fatalf("paid item = %#v in %#v, want not needed", paidItem, items)
 	}
 }
 
@@ -692,7 +709,7 @@ func TestBuildBookingDetailIncludesCustomerGuestsStatusAndActions(t *testing.T) 
 	if page.CustomerName != "Ada Lovelace" || page.CustomerEmail != "ada@example.com" || page.CustomerPhone != "+48123456789" || page.Notes != "Discuss scope." {
 		t.Fatalf("customer detail = %#v", page)
 	}
-	if page.Event != "Paid Sales Intro" || page.Status != booking.BookingStatusPending || page.PaymentStatus != booking.PaymentStatusPending || page.PaymentExpiry != "2026-01-11 09:00" || page.PaymentReference != "transfer ABC-123" || page.PaymentInstructions != "Send a bank transfer to ACME before the hold expires." || page.CreatedAt != "2026-01-11 08:30" {
+	if page.Event != "Paid Sales Intro" || page.StatusLabel != "Pending hold" || page.PaymentStatusLabel != "Reference submitted, waiting for host confirmation" || page.PaymentExpiry != "2026-01-11 09:00" || page.PaymentReference != "transfer ABC-123" || page.PaymentInstructions != "Send a bank transfer to ACME before the hold expires." || page.CreatedAt != "2026-01-11 08:30" {
 		t.Fatalf("booking detail = %#v", page)
 	}
 	if len(page.Guests) != 1 || page.Guests[0].Email != "grace@example.com" || page.Guests[0].Status != booking.BookingGuestStatusInvited {
@@ -764,7 +781,7 @@ func TestWorkspaceBookingDetailRenderAndRoute(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Booking details", "Ada Lovelace", "ada@example.com", "Discuss scope.", "Payment reference/note", "transfer ABC-123", "grace@example.com", "invited", "expired", "pending", "2026-01-11 08:30", "Payment history", "Confirm attempt", "admin_uid (admin@example.com)"} {
+	for _, want := range []string{"Booking details", "Ada Lovelace", "ada@example.com", "Discuss scope.", "Payment reference/note", "transfer ABC-123", "grace@example.com", "invited", "Expired", "Reference submitted, waiting for host confirmation", "2026-01-11 08:30", "Payment history", "Confirm attempt", "admin_uid (admin@example.com)"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("detail page missing %q: %s", want, recorder.Body.String())
 		}
@@ -899,7 +916,7 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	if strings.Contains(body, `type="date"`) || strings.Contains(body, "Show slots") {
 		t.Fatalf("booking page still exposes date picker form: %s", body)
 	}
-	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team.", "Sales Team uses this booking page to reserve real availability for Sales Intro.", "All available times are shown in Europe/Warsaw.", "Need to cancel or reschedule? Use the manage link in your confirmation email.", "Questions before booking? Contact host@example.com.", "Choose a time that works for you.", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
+	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team.", "Sales Team uses this booking page to reserve real availability for Sales Intro.", "All available times are shown in Europe/Warsaw.", "Need to cancel or reschedule? Use the manage link in your confirmation email while the booking is active.", "Questions? Contact host@example.com.", "Choose a time that works for you.", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("booking page missing %q: %s", want, body)
 		}
@@ -927,6 +944,25 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	}
 }
 
+func TestPublicBookingPageUsesDefaultSupportCopyWithoutHostEmail(t *testing.T) {
+	repo := &fakeRepository{
+		events:     []booking.EventConfig{validEventConfig()},
+		hostEmails: map[string]string{},
+	}
+	recorder := httptest.NewRecorder()
+
+	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?date=2026-06-22", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	for _, want := range []string{"Sales uses this booking page to reserve real availability for Sales Intro.", "After you submit, you will see a confirmation page and receive an email with the manage link for this booking.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Fatalf("booking page missing %q: %s", want, recorder.Body.String())
+		}
+	}
+}
+
 func TestPublicPaidBookingPageShowsManualPaymentCopy(t *testing.T) {
 	repo := &fakeRepository{events: []booking.EventConfig{paidEventConfig()}}
 	recorder := httptest.NewRecorder()
@@ -936,9 +972,32 @@ func TestPublicPaidBookingPageShowsManualPaymentCopy(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Payment required: 50.00 PLN", "Payment is manual and host-confirmed", "Submitting this form holds the selected time while you complete manual payment", "host confirms payment before the booking is fully confirmed", "Payment instructions", "Send a bank transfer to ACME before the hold expires.", "Hold this time"} {
+	for _, want := range []string{"Payment required: 50.00 PLN", "Payment is manual and host-confirmed", "Use Manage booking to share the requested payment reference or note", "Submitting this form holds the selected time while you complete manual payment", "Use Manage booking afterward to add your payment reference or note", "host confirms payment before the booking is fully confirmed", "Payment instructions", "Send a bank transfer to ACME before the hold expires.", "Hold this time"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("paid booking page missing %q: %s", want, recorder.Body.String())
+		}
+	}
+}
+
+func TestBookingNoSlotPartialsSuggestNextStep(t *testing.T) {
+	var dayBody bytes.Buffer
+	if err := BookingSlotsPartial(SlotSelector{Date: "2026-06-22"}).Render(t.Context(), &dayBody); err != nil {
+		t.Fatalf("render day slots: %v", err)
+	}
+	for _, want := range []string{"No open slots on this date", "Try another date", "switch to Week view"} {
+		if !strings.Contains(dayBody.String(), want) {
+			t.Fatalf("day slots missing %q: %s", want, dayBody.String())
+		}
+	}
+
+	var weekBody bytes.Buffer
+	week := WeekCalendar{Days: []WeekDay{{Weekday: "Mon", DayNumber: "22"}}}
+	if err := BookingWeekPartial(week).Render(t.Context(), &weekBody); err != nil {
+		t.Fatalf("render week slots: %v", err)
+	}
+	for _, want := range []string{"No open slots", "Try another week", "choose a different available day"} {
+		if !strings.Contains(weekBody.String(), want) {
+			t.Fatalf("week slots missing %q: %s", want, weekBody.String())
 		}
 	}
 }
@@ -1316,7 +1375,7 @@ func TestBookingSuccessPendingPaymentDoesNotExposeSelfConfirmAction(t *testing.T
 	if strings.Contains(body.String(), "/payments/manual/") || strings.Contains(body.String(), "Confirm manual payment") {
 		t.Fatalf("success page exposes self-confirm action: %s", body.String())
 	}
-	for _, want := range []string{"Your time is held", "we are holding 2026-01-12 09:00-09:30 while your manual payment is pending", "Payment status: pending", "payment is pending", "host or admin will confirm your payment manually", "booking is fully confirmed", "Please complete payment before 2026-01-12 08:45", "Payment instructions", "Send a bank transfer to ACME before the hold expires.", `/bookings/uid_1/manage?token=manage_token`, "Manage booking", `/pages/sales/events/intro-call`, "Book another time"} {
+	for _, want := range []string{"Your time is held", "we are holding 2026-01-12 09:00-09:30 while your manual payment is pending", "This booking is for intro-call with Sales.", "Payment status: Waiting for host confirmation", "Use Manage booking to add or update your payment reference for the host", "host or admin will confirm your payment manually", "booking is fully confirmed", "Please complete payment before 2026-01-12 08:45", "Payment instructions", "Send a bank transfer to ACME before the hold expires.", "Questions? Reply to your booking email or use the contact details the host shared with you.", `/bookings/uid_1/manage?token=manage_token`, "Manage booking", `/pages/sales/events/intro-call`, "Book another time"} {
 		if !strings.Contains(body.String(), want) {
 			t.Fatalf("success page missing %q: %s", want, body.String())
 		}
@@ -1370,7 +1429,7 @@ func TestBookingSuccessConfirmedPaidExplainsHostPayment(t *testing.T) {
 	if err := BookingSuccessPage(success).Render(t.Context(), &body); err != nil {
 		t.Fatalf("render success page: %v", err)
 	}
-	for _, want := range []string{"Your booking is confirmed", "paid booking is confirmed", "Payment status: paid", "host has confirmed payment"} {
+	for _, want := range []string{"Your booking is confirmed", "paid booking is confirmed", "Payment status: Confirmed/paid", "host has confirmed payment"} {
 		if !strings.Contains(body.String(), want) {
 			t.Fatalf("confirmed paid success page missing %q: %s", want, body.String())
 		}
@@ -1394,7 +1453,7 @@ func TestBookingCancelPageShowsBookAnotherAfterCancellation(t *testing.T) {
 	if err := BookingCancelPageView(page).Render(t.Context(), &body); err != nil {
 		t.Fatalf("render cancel page: %v", err)
 	}
-	for _, want := range []string{"Your booking is cancelled", "Book another time", `/pages/sales/events/intro-call`} {
+	for _, want := range []string{"Your booking is cancelled", "This booking is for intro-call with Sales.", "No further action is needed for this booking.", "Book another time", `/pages/sales/events/intro-call`} {
 		if !strings.Contains(body.String(), want) {
 			t.Fatalf("cancel page missing %q: %s", want, body.String())
 		}
@@ -1419,7 +1478,7 @@ func TestBookingManagePendingPaymentShowsHeldWording(t *testing.T) {
 	if err := BookingCancelPageView(page).Render(t.Context(), &body); err != nil {
 		t.Fatalf("render manage page: %v", err)
 	}
-	for _, want := range []string{"Your time is held", "we are holding 2026-01-12 09:00-09:30 while your manual payment is pending", "Status: pending / payment: pending", "Payment deadline: 2026-01-12 08:45", "host can confirm payment until this hold expires"} {
+	for _, want := range []string{"Your time is held", "we are holding 2026-01-12 09:00-09:30 while your manual payment is pending", "This booking is for intro-call with Sales.", "Status: Pending hold / payment: Waiting for host confirmation", "Payment deadline: 2026-01-12 08:45", "host can confirm payment until this hold expires", "Pending paid holds are only reserved until the payment deadline", "Questions? Reply to your booking email", "Payment reference or note", "Share the transfer title, reference number, or note requested in the payment instructions"} {
 		if !strings.Contains(body.String(), want) {
 			t.Fatalf("manage page missing %q: %s", want, body.String())
 		}
@@ -1483,7 +1542,7 @@ func TestBookingSuccessRouteShowsExpiredStateAfterHoldExpiry(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Booking expired", "Hold expired", "this time is no longer reserved", "Payment status: pending", "Book another time", `/pages/sales/events/intro-call`} {
+	for _, want := range []string{"Booking Expired", "Hold expired", "this time is no longer reserved", "Payment status: Waiting for host confirmation", "Book another time", `/pages/sales/events/intro-call`} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("success page missing %q: %s", want, recorder.Body.String())
 		}
@@ -1535,10 +1594,10 @@ func TestWorkspaceConfirmPaymentSendsCustomerAndHostNotifications(t *testing.T) 
 	if len(sender.messages) != 2 {
 		t.Fatalf("sent messages = %d, want customer and host messages", len(sender.messages))
 	}
-	if sender.messages[0].To[0] != "ada@example.com" || !strings.Contains(sender.messages[0].TextBody, "Payment received. Your paid booking is now fully confirmed.") {
+	if sender.messages[0].To[0] != "ada@example.com" || !strings.Contains(sender.messages[0].TextBody, "Payment confirmed. Your booking is confirmed/paid.") {
 		t.Fatalf("customer message = %#v, want payment received confirmation", sender.messages[0])
 	}
-	if sender.messages[1].To[0] != "host@example.com" || sender.messages[1].Subject != "Booking payment confirmed: Intro Call" || !strings.Contains(sender.messages[1].TextBody, "Payment reference: transfer ABC-123") {
+	if sender.messages[1].To[0] != "host@example.com" || sender.messages[1].Subject != "Booking confirmed/paid: Intro Call" || !strings.Contains(sender.messages[1].TextBody, "Payment reference: transfer ABC-123") {
 		t.Fatalf("host message = %#v, want payment-confirmed notification", sender.messages[1])
 	}
 	if repo.bookings[0].Status != booking.BookingStatusConfirmed || repo.bookings[0].PaymentStatus != booking.PaymentStatusPaid || repo.bookings[0].ConfirmedBy != "admin_uid" {

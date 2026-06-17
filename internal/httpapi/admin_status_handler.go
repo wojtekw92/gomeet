@@ -100,6 +100,7 @@ func buildAdminStatusPage(repo any, config RouterConfig) webui.AdminStatusPage {
 		CalendarFailuresNote: "Unavailable",
 	}
 	page.Onboarding = buildAdminOnboardingChecklist(repo, config)
+	page.ReadinessTitle, page.ReadinessCopy = adminReadinessSummary(page.Onboarding)
 
 	if checkRepo, ok := repo.(databaseCheckRepository); ok {
 		if err := checkRepo.CheckDatabase(); err == nil {
@@ -244,19 +245,24 @@ func adminCalendarWarning(source calendar.Source, threshold time.Duration) strin
 }
 
 func buildAdminOnboardingChecklist(repo any, config RouterConfig) []webui.OnboardingChecklistItem {
+	smtpVerified := adminSMTPVerified(repo)
 	items := []webui.OnboardingChecklistItem{
-		adminChecklistItem("Public URL", "Set GOMEET_PUBLIC_URL to the public HTTPS origin used in emails.", strings.TrimSpace(config.PublicURL) != "", "/admin/status"),
-		adminChecklistItem("Secure cookies", "Set GOMEET_SECURE_COOKIES=true when users access GoMeet over HTTPS.", config.SecureCookies, "/admin/status"),
-		adminChecklistItem("SMTP tested/configured", "Configure SMTP and run a test booking so guest emails are delivered.", config.SMTPConfigured, "/admin/status"),
+		adminChecklistItem("Public URL configured", "Set GOMEET_PUBLIC_URL to the public HTTPS origin used in emails and shared links.", strings.TrimSpace(config.PublicURL) != "", "Configured", "/admin/status"),
+		adminChecklistItem("Secure cookies configured", "Set GOMEET_SECURE_COOKIES=true when users access GoMeet over HTTPS.", config.SecureCookies, "Configured", "/admin/status"),
+		adminChecklistItem("SMTP verified", "Configure SMTP, then complete a test booking or email test so at least one delivery is sent.", smtpVerified, "Verified", "/admin/status"),
+	}
+	if !smtpVerified && config.SMTPConfigured {
+		items[2].Status = "Configured"
+		items[2].Done = false
 	}
 
 	onboardingRepo, ok := repo.(onboardingRepository)
 	if !ok {
 		return append(items,
-			adminChecklistItem("First event created", "Create one real booking link with availability.", false, "/app/pages/default/workspace/events/new"),
-			adminChecklistItem("Booking link copied and tested", "Open the public link, copy it, and make one test booking.", false, "/app/pages/default/workspace"),
-			adminChecklistItem("Calendar synced", "Add an iCal source and run sync if external busy time should block slots.", false, "/app/pages/default/workspace#calendar-sync"),
-			webui.OnboardingChecklistItem{Label: "Paid flow tested", Detail: "No paid events detected.", Status: "Not needed", Done: true},
+			adminChecklistItem("First event created", "Create one real booking link with availability.", false, "Verified", "/app/pages/default/workspace/events/new"),
+			adminChecklistItem("Signed-out test booking completed", "Open the public link and complete one test booking as an invitee.", false, "Verified", "/app/pages/default/workspace"),
+			webui.OnboardingChecklistItem{Label: "Calendar sync", Detail: "No calendar data available. Add an iCal source only if external busy time should block slots.", Status: "Not needed", Done: true, URL: "/app/pages/default/workspace#calendar-sync"},
+			webui.OnboardingChecklistItem{Label: "Paid flow", Detail: "No paid events detected.", Status: "Not needed", Done: true},
 		)
 	}
 
@@ -281,16 +287,20 @@ func buildAdminOnboardingChecklist(repo any, config RouterConfig) []webui.Onboar
 	}
 	if paidEvents {
 		for _, b := range bookings {
-			if b.PaymentStatus == booking.PaymentStatusPending || b.PaymentStatus == booking.PaymentStatusPaid {
+			if b.PaymentStatus == booking.PaymentStatusPaid {
 				paidFlowTested = true
 				break
 			}
 		}
 	}
 
+	calendarUsed := false
 	calendarSynced := false
 	for _, source := range sources {
-		if source.Enabled && !source.LastSyncAt.IsZero() {
+		if source.Enabled {
+			calendarUsed = true
+		}
+		if source.Enabled && !source.LastSuccessfulSyncAt.IsZero() {
 			calendarSynced = true
 			break
 		}
@@ -301,25 +311,65 @@ func buildAdminOnboardingChecklist(repo any, config RouterConfig) []webui.Onboar
 		bookingURL = "/pages/default/events/" + configs[0].Slug
 	}
 	items = append(items,
-		adminChecklistItem("First event created", "Create one real booking link with availability.", len(configs) > 0, "/app/pages/default/workspace/events/new"),
-		adminChecklistItem("Booking link copied and tested", "Open the public link, copy it, and make one test booking.", len(bookings) > 0, bookingURL),
-		adminChecklistItem("Calendar synced", "Add an iCal source and run sync if external busy time should block slots.", calendarSynced, "/app/pages/default/workspace#calendar-sync"),
+		adminChecklistItem("First event created", "Create one real booking link with availability.", len(configs) > 0, "Verified", "/app/pages/default/workspace/events/new"),
+		adminChecklistItem("Signed-out test booking completed", "Open the public link and complete one test booking as an invitee.", hasAdminConfirmedBooking(bookings), "Verified", bookingURL),
 	)
-	if paidEvents {
-		items = append(items, adminChecklistItem("Paid flow tested", "Book a paid event and confirm the manual payment as an admin.", paidFlowTested, bookingURL))
+	if calendarUsed {
+		items = append(items, adminChecklistItem("Calendar sync verified", "Run sync for enabled iCal sources so external busy time blocks public slots.", calendarSynced, "Verified", "/app/pages/default/workspace#calendar-sync"))
 	} else {
-		items = append(items, webui.OnboardingChecklistItem{Label: "Paid flow tested", Detail: "No paid events exist yet.", Status: "Not needed", Done: true})
+		items = append(items, webui.OnboardingChecklistItem{Label: "Calendar sync", Detail: "No enabled calendar sources saved. Add one only if external busy time should block slots.", Status: "Not needed", Done: true, URL: "/app/pages/default/workspace#calendar-sync"})
+	}
+	if paidEvents {
+		items = append(items, adminChecklistItem("Paid flow rehearsed", "Book a paid event and confirm the manual payment as an admin.", paidFlowTested, "Verified", bookingURL))
+	} else {
+		items = append(items, webui.OnboardingChecklistItem{Label: "Paid flow", Detail: "No paid events exist yet.", Status: "Not needed", Done: true})
 	}
 
 	return items
 }
 
-func adminChecklistItem(label, detail string, done bool, itemURL string) webui.OnboardingChecklistItem {
-	status := "Not yet"
+func adminChecklistItem(label, detail string, done bool, doneStatus, itemURL string) webui.OnboardingChecklistItem {
+	status := "Not ready"
 	if done {
-		status = "Done"
+		status = doneStatus
 	}
 	return webui.OnboardingChecklistItem{Label: label, Detail: detail, Status: status, Done: done, URL: itemURL}
+}
+
+func adminSMTPVerified(repo any) bool {
+	if recentRepo, ok := repo.(recentEmailDeliveryResultRepository); ok {
+		deliveries, err := recentRepo.ListLastEmailDeliveryResults()
+		if err == nil {
+			for _, delivery := range deliveries {
+				if delivery.Status == email.DeliveryStatusSent {
+					return true
+				}
+			}
+		}
+	}
+	if countRepo, ok := repo.(emailDeliveryCountRepository); ok {
+		counts, err := countRepo.CountEmailDeliveriesByStatus()
+		return err == nil && counts[email.DeliveryStatusSent] > 0
+	}
+	return false
+}
+
+func hasAdminConfirmedBooking(bookings []booking.Booking) bool {
+	for _, b := range bookings {
+		if b.Status == booking.BookingStatusConfirmed {
+			return true
+		}
+	}
+	return false
+}
+
+func adminReadinessSummary(items []webui.OnboardingChecklistItem) (string, string) {
+	for _, item := range items {
+		if !item.Done {
+			return "Not ready to share", "Finish the checklist before sending booking links to real invitees."
+		}
+	}
+	return "Ready to share", "The required launch checks are complete for this installation."
 }
 
 func configuredLabel(configured bool) string {

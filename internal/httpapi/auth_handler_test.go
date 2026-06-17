@@ -20,8 +20,10 @@ func TestSetupAvailableOnlyWhenNoAdminExists(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
 	}
-	if !strings.Contains(recorder.Body.String(), "Create the first admin") {
-		t.Fatalf("body = %q, want setup form", recorder.Body.String())
+	for _, want := range []string{"Create the first admin", "land in the default workspace", "create and test your first booking link"} {
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Fatalf("body missing %q: %s", want, recorder.Body.String())
+		}
 	}
 }
 

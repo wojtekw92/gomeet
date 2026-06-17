@@ -968,7 +968,7 @@ func TestPaidPublicPageEventBookingLifecycle(t *testing.T) {
 	if processed != 2 {
 		t.Fatalf("processed queued emails = %d, want 2", processed)
 	}
-	if !messageBodyContains(sender.messages, "ada@example.com", "Payment received. Your paid booking is now fully confirmed.") {
+	if !messageBodyContains(sender.messages, "ada@example.com", "Payment confirmed. Your booking is confirmed/paid.") {
 		t.Fatalf("messages = %#v, want payment received confirmation", sender.messages)
 	}
 	deliveries = emailDeliveriesByKindAndStatus(t, db, created.Booking.UID)
@@ -1372,7 +1372,7 @@ func TestAdminStatusPageShowsDeploymentHealth(t *testing.T) {
 		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{"Deployment status", "First-run checklist", "Public URL", "Secure cookies", "SMTP tested/configured", "First event created", "Booking link copied and tested", "Calendar synced", "Paid flow tested", "Done", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "21 of 21", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "manual in beta", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last manual sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
+	for _, want := range []string{"Not ready to share", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "21 of 21", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "manual in beta", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last manual sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin status page missing %q: %s", want, body)
 		}

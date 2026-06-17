@@ -656,8 +656,10 @@ func handleBookingSuccess(w http.ResponseWriter, r *http.Request, repo PublicRep
 	}
 
 	config, _ := repo.LoadEventConfigByPageSlug(saved.PageSlug, saved.EventSlug)
+	success := NewBookingSuccess(saved, config)
+	success.ApplyPublicContext(saved, config, publicPageDisplayName(repo, saved.PageSlug), publicHostEmail(repo, config.HostUserUID))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = BookingSuccessPage(NewBookingSuccess(saved, config)).Render(r.Context(), w)
+	_ = BookingSuccessPage(success).Render(r.Context(), w)
 }
 
 func setNoStore(w http.ResponseWriter) {

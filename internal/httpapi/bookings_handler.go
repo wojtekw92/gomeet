@@ -341,8 +341,11 @@ func handlePublicManagePage(w http.ResponseWriter, r *http.Request, repo booking
 		return
 	}
 
+	page := webui.NewBookingCancelPage(saved, token, false)
+	config, hostEmail := publicBookingContext(repo, saved)
+	page.ApplyPublicContext(saved, config, "", hostEmail)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = webui.BookingCancelPageView(webui.NewBookingCancelPage(saved, token, false)).Render(r.Context(), w)
+	_ = webui.BookingCancelPageView(page).Render(r.Context(), w)
 }
 
 func handlePublicPaymentReference(w http.ResponseWriter, r *http.Request, repo bookingRepository, notifier *email.Notifier, publicURL, uid, token string) {
@@ -461,8 +464,11 @@ func handlePublicReschedule(w http.ResponseWriter, r *http.Request, repo booking
 	if r.URL.Query().Get("rescheduled") == "1" {
 		date = saved.Start
 	}
+	page := webui.NewBookingReschedulePage(saved, token, config, date, slots, slotsErr, r.URL.Query().Get("rescheduled") == "1")
+	_, hostEmail := publicBookingContext(repo, saved)
+	page.ApplyPublicContext(saved, config, "", hostEmail)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = webui.BookingReschedulePageView(webui.NewBookingReschedulePage(saved, token, config, date, slots, slotsErr, r.URL.Query().Get("rescheduled") == "1")).Render(r.Context(), w)
+	_ = webui.BookingReschedulePageView(page).Render(r.Context(), w)
 }
 
 func renderPublicRescheduleError(w http.ResponseWriter, r *http.Request, repo bookingRepository, saved booking.Booking, token string, config booking.EventConfig, date time.Time, message string, status int) {
@@ -471,6 +477,8 @@ func renderPublicRescheduleError(w http.ResponseWriter, r *http.Request, repo bo
 	}
 	slots, slotsErr := rescheduleSlots(repo, config, saved, date)
 	page := webui.NewBookingReschedulePage(saved, token, config, date, slots, slotsErr, false)
+	_, hostEmail := publicBookingContext(repo, saved)
+	page.ApplyPublicContext(saved, config, "", hostEmail)
 	page.Error = message
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -535,8 +543,31 @@ func handlePublicCancelPage(w http.ResponseWriter, r *http.Request, repo booking
 		return
 	}
 
+	page := webui.NewBookingCancelPage(saved, token, r.URL.Query().Get("cancelled") == "1")
+	config, hostEmail := publicBookingContext(repo, saved)
+	page.ApplyPublicContext(saved, config, "", hostEmail)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = webui.BookingCancelPageView(webui.NewBookingCancelPage(saved, token, r.URL.Query().Get("cancelled") == "1")).Render(r.Context(), w)
+	_ = webui.BookingCancelPageView(page).Render(r.Context(), w)
+}
+
+type hostEmailLoader interface {
+	LoadUserEmailByUID(uid string) (string, error)
+}
+
+func publicBookingContext(repo bookingRepository, saved booking.Booking) (booking.EventConfig, string) {
+	config, err := repo.LoadEventConfigByPageSlug(saved.PageSlug, saved.EventSlug)
+	if err != nil {
+		return booking.EventConfig{}, ""
+	}
+	loader, ok := repo.(hostEmailLoader)
+	if !ok {
+		return config, ""
+	}
+	emailAddress, err := loader.LoadUserEmailByUID(config.HostUserUID)
+	if err != nil {
+		return config, ""
+	}
+	return config, strings.TrimSpace(emailAddress)
 }
 
 func renderPublicLinkError(w http.ResponseWriter, r *http.Request, status int) {

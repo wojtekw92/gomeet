@@ -1,6 +1,12 @@
 # GoMeet
 
-GoMeet is a small Go + SQLite booking application built in the spirit of KISS, readable code, and TDD.
+GoMeet is a self-hosted booking app for small operators who want simple scheduling, private customer data, and human-controlled paid bookings without a SaaS account in the middle.
+
+It is built for private beta use by consultants, service providers, tutors, clinics, and small teams that can operate their own instance and are comfortable confirming payments manually. GoMeet is not a fit yet if you need hosted onboarding, Stripe checkout, OAuth calendar login, automatic team routing, marketplace workflows, or a no-admin self-serve product.
+
+The core promise is a boring, understandable booking system: publish event links, collect booking details, block busy time from configured iCal sources, send email notifications through your SMTP provider, and keep the data in SQLite under your control.
+
+See `docs/PRODUCT.md` for the private beta positioning, intended users, and current boundaries.
 
 ## Development
 
@@ -43,6 +49,7 @@ SMTP sends use a bounded 30 second timeout and honor request or worker context d
 
 ## Production Checklist
 
+- For day-to-day beta operations, use `docs/OPERATOR_GUIDE.md` for the concise guide to first admin setup, event creation, sharing links, free and manual paid bookings, calendar sync, email/status checks, backups, and limitations.
 - See `docs/PRODUCTION.md` for practical operator notes, including systemd deployment, HTTPS reverse proxy setup, SQLite backup/restore, SMTP troubleshooting, and runbooks.
 - Set `GOMEET_PUBLIC_URL` to the public HTTPS origin, for example `https://meet.example.com`, so email links point at the real site.
 - Run GoMeet behind an HTTPS reverse proxy and set `GOMEET_SECURE_COOKIES=true`; do not expose plain HTTP directly to users.
@@ -74,8 +81,8 @@ Release checklist:
 
 Known limitations:
 
-- Payments are manual only; GoMeet does not verify external payment settlement automatically.
-- Calendar sync expands a bounded iCal recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports enabled sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default), and shows last successful sync separately from last failed sync.
+- Payments are manual by design for private beta. GoMeet can hold a slot, show payment instructions, collect a customer reference, and let an authenticated admin confirm payment, but it does not verify bank transfer, cash, invoice, BLIK, card, or other external settlement automatically.
+- Calendar sync is manual iCal import, not live OAuth calendar integration. It expands a bounded recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports enabled sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default), and shows last successful sync separately from last failed sync.
 - There is no Playwright/Selenium/Cypress suite; use the dependency-free Chrome smoke runner when Chrome is available, or the manual checklist in `docs/BROWSER_SMOKE.md`.
 
 Create the first admin either in the browser at `/setup` or from the CLI:

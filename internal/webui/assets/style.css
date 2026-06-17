@@ -229,6 +229,20 @@ h1 {
   padding: 14px 16px;
 }
 
+.onboarding-marker {
+  background: #f3dfcf;
+  border: 1px solid #dfc3ad;
+  border-radius: 999px;
+  flex: 0 0 12px;
+  height: 12px;
+  width: 12px;
+}
+
+.onboarding-marker-ready {
+  background: #6f7e57;
+  border-color: #6f7e57;
+}
+
 .onboarding-item strong {
   color: #302923;
 }

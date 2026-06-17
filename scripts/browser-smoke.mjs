@@ -249,7 +249,7 @@ async function setupAdminInBrowser(page) {
   await page.eval(setValueExpr("input[name=password]", "change-me"));
   await page.eval(`document.querySelector("form").requestSubmit()`);
   await page.waitForExpr(`location.pathname === "/app/pages/default/workspace"`, "setup redirect");
-  await page.waitForExpr(`document.body.textContent.includes("default booking links")`, "workspace after setup");
+  await page.waitForExpr(`document.body.textContent.includes("Workspace ready to share checklist")`, "workspace after setup");
 }
 
 async function createAndEditWorkspaceEvent(page) {
@@ -352,7 +352,7 @@ async function smokePaidBookingPaymentFlow(page) {
   await page.eval(`document.querySelector("form.booking-flow").requestSubmit()`);
   await page.waitForExpr(`location.pathname.startsWith("/bookings/") && location.pathname.endsWith("/success")`, "paid booking success redirect");
   await page.waitForExpr(`document.body.textContent.includes("Your time is held")`, "paid booking held success page");
-  await page.waitForExpr(`document.body.textContent.includes("Payment status: pending")`, "paid booking pending status");
+  await page.waitForExpr(`document.body.textContent.includes("Payment status: Waiting for host confirmation")`, "paid booking pending status");
   await page.waitForExpr(`document.body.textContent.includes("Use transfer reference BROWSER-SMOKE.")`, "paid booking instructions");
   const successURL = await page.value(`location.href`);
   const managePath = await page.value(`document.querySelector(".success-actions a[href*='/manage']")?.getAttribute("href") || ""`);
@@ -362,7 +362,7 @@ async function smokePaidBookingPaymentFlow(page) {
 
   await page.navigate(new URL(managePath, baseURL).href);
   await page.waitForExpr(`document.body.textContent.includes("Your time is held")`, "paid manage held page");
-  await page.waitForExpr(`document.body.textContent.includes("Status: pending / payment: pending")`, "paid manage pending status");
+  await page.waitForExpr(`document.body.textContent.includes("Status: Pending hold / payment: Waiting for host confirmation")`, "paid manage pending status");
   await page.waitForExpr(`document.querySelector("textarea[name=payment_reference]")`, "payment reference form");
   await page.eval(setValueExpr("textarea[name=payment_reference]", "transfer BROWSER-SMOKE-123"));
   await page.eval(`document.querySelector("form.booking-form").requestSubmit()`);
@@ -371,7 +371,7 @@ async function smokePaidBookingPaymentFlow(page) {
 
   await page.navigate(`${baseURL}/app/pages/default/workspace?meetings=week&date=${dateText}`);
   await page.waitForExpr(`document.body.textContent.includes("Pat Paid Browser")`, "paid hold visible in workspace");
-  await page.waitForExpr(`document.body.textContent.includes("payment: pending")`, "paid hold pending in workspace");
+  await page.waitForExpr(`document.body.textContent.includes("payment: Reference submitted, waiting for host confirmation")`, "paid hold pending in workspace");
   await page.waitForExpr(`document.body.textContent.includes("Payment reference: transfer BROWSER-SMOKE-123")`, "payment reference visible in workspace");
   const detailPath = await page.value(`document.querySelector("a.scheduled-row-link[href*='/workspace/bookings/']")?.getAttribute("href") || ""`);
   if (!detailPath) {
@@ -381,7 +381,7 @@ async function smokePaidBookingPaymentFlow(page) {
   await page.navigate(new URL(detailPath, baseURL).href);
   await page.waitForExpr(`document.querySelector("h1")?.textContent.includes("Booking details")`, "workspace booking detail page");
   await page.waitForExpr(`document.body.textContent.includes("Payment reference/note") && document.body.textContent.includes("transfer BROWSER-SMOKE-123")`, "booking detail payment reference");
-  await page.waitForExpr(`document.body.textContent.includes("pending") && document.body.textContent.includes("Payment")`, "booking detail pending payment state");
+  await page.waitForExpr(`document.body.textContent.includes("Reference submitted, waiting for host confirmation") && document.body.textContent.includes("Payment")`, "booking detail pending payment state");
   await clickButtonText(page, "Confirm payment");
   await page.waitForExpr(`location.pathname === ${JSON.stringify(new URL(detailPath, baseURL).pathname)}`, "payment confirmation redirect");
   await page.waitForExpr(`document.body.textContent.includes("Status") && document.body.textContent.includes("confirmed")`, "booking detail confirmed status");
@@ -390,10 +390,10 @@ async function smokePaidBookingPaymentFlow(page) {
 
   await page.navigate(successURL);
   await page.waitForExpr(`document.body.textContent.includes("Your booking is confirmed")`, "paid success confirmed page");
-  await page.waitForExpr(`document.body.textContent.includes("Payment status: paid")`, "paid success paid status");
+  await page.waitForExpr(`document.body.textContent.includes("Payment status: Confirmed/paid")`, "paid success paid status");
 
   await page.navigate(new URL(managePath, baseURL).href);
-  await page.waitForExpr(`document.body.textContent.includes("Status: confirmed / payment: paid")`, "paid manage confirmed state");
+  await page.waitForExpr(`document.body.textContent.includes("Status: Confirmed and paid / payment: Confirmed/paid")`, "paid manage confirmed state");
 
   await page.navigate(`${baseURL}/pages/default/events/paid-browser-smoke?view=week&date=${dateText}`);
   await page.waitForExpr(`document.querySelector("#booking-calendar")`, "paid booking page after submit");

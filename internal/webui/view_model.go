@@ -44,6 +44,8 @@ type Workspace struct {
 	PageSlug          string
 	Date              string
 	EventCount        string
+	ReadinessTitle    string
+	ReadinessCopy     string
 	Events            []EventCard
 	Onboarding        []OnboardingChecklistItem
 	Preview           Preview
@@ -159,6 +161,7 @@ type ScheduledBooking struct {
 	Event            string
 	Time             string
 	Status           string
+	StatusLabel      string
 	Payment          string
 	PaymentReference string
 	HasPayment       bool
@@ -180,7 +183,9 @@ type BookingDetailPage struct {
 	Notes               string
 	Guests              []BookingGuestDetail
 	Status              string
+	StatusLabel         string
 	PaymentStatus       string
+	PaymentStatusLabel  string
 	HasPayment          bool
 	PaymentExpiry       string
 	PaymentReference    string
@@ -220,6 +225,7 @@ type BookingPage struct {
 	TimezoneCopy        string
 	TrustCopy           string
 	PolicyCopy          string
+	NextCopy            string
 	ContactCopy         string
 	HostEmail           string
 	Date                string
@@ -314,15 +320,23 @@ type SlotOption struct {
 
 type BookingSuccess struct {
 	UID                 string
+	EventName           string
+	PageName            string
 	CustomerName        string
 	Start               string
 	End                 string
+	Timezone            string
 	Status              string
+	StatusLabel         string
 	PaymentStatus       string
+	PaymentStatusLabel  string
 	Paid                bool
 	HasPayment          bool
 	PaymentExpiry       string
 	PaymentInstructions string
+	ContextCopy         string
+	PolicyCopy          string
+	ContactCopy         string
 	ManageURL           string
 	BookAnotherURL      string
 	CheckoutURL         string
@@ -332,14 +346,22 @@ type BookingSuccess struct {
 
 type BookingCancelPage struct {
 	UID                       string
+	EventName                 string
+	PageName                  string
 	CustomerName              string
 	Start                     string
 	End                       string
+	Timezone                  string
 	Status                    string
+	StatusLabel               string
 	PaymentStatus             string
+	PaymentStatusLabel        string
 	HasPayment                bool
 	PaymentExpiry             string
 	PaymentReference          string
+	ContextCopy               string
+	PolicyCopy                string
+	ContactCopy               string
 	PaymentReferenceURL       string
 	CancelURL                 string
 	RescheduleURL             string
@@ -353,9 +375,15 @@ type BookingCancelPage struct {
 type BookingReschedulePage struct {
 	UID            string
 	Token          string
+	EventName      string
+	PageName       string
 	CustomerName   string
 	CurrentStart   string
 	CurrentEnd     string
+	Timezone       string
+	ContextCopy    string
+	PolicyCopy     string
+	ContactCopy    string
 	Date           string
 	DateURL        string
 	RescheduleURL  string
@@ -395,6 +423,8 @@ type AdminStatusPage struct {
 	PaidExpiryConfig      string
 	PaidExpiryLastRun     string
 	PaidExpiryFreshness   string
+	ReadinessTitle        string
+	ReadinessCopy         string
 	Onboarding            []OnboardingChecklistItem
 	EmailCountsAvailable  bool
 	EmailPendingCount     string
@@ -484,7 +514,6 @@ func BuildWorkspaceForHostView(repo Repository, pageSlug string, date time.Time,
 		hostUserUID = configs[0].HostUserUID
 	}
 	workspace.Calendar = buildCalendarSync(repo, pageSlug, hostUserUID, calendarResult)
-	workspace.Onboarding = BuildWorkspaceOnboardingChecklist(pageSlug, configs, workspace.Calendar.Sources, nil)
 	for _, config := range configs {
 		bookingPath := "/pages/" + url.PathEscape(pageSlug) + "/events/" + url.PathEscape(config.Slug)
 		editPath := "/app/pages/" + url.PathEscape(pageSlug) + "/workspace/events/" + url.PathEscape(config.Slug) + "/edit"
@@ -511,6 +540,12 @@ func BuildWorkspaceForHostView(repo Repository, pageSlug string, date time.Time,
 	if err != nil {
 		return Workspace{}, fmt.Errorf("list scheduled bookings: %w", err)
 	}
+	launchBookings, err := repo.ListBookingsForPage(pageSlug, now.AddDate(-1, 0, 0), now.AddDate(1, 0, 0))
+	if err != nil {
+		return Workspace{}, fmt.Errorf("list launch checklist bookings: %w", err)
+	}
+	workspace.Onboarding = BuildWorkspaceOnboardingChecklist(pageSlug, configs, workspace.Calendar.Sources, launchBookings)
+	workspace.ReadinessTitle, workspace.ReadinessCopy = readinessSummary(workspace.Onboarding)
 	eventNames := make(map[string]string, len(configs))
 	for _, config := range configs {
 		eventNames[config.Slug] = config.Name
@@ -548,45 +583,71 @@ func BuildWorkspaceOnboardingChecklist(pageSlug string, configs []booking.EventC
 	for _, config := range configs {
 		paidEvents = paidEvents || config.Paid
 	}
-	bookingTested := len(bookings) > 0
+	bookingTested := hasConfirmedBooking(bookings)
 	paidFlowTested := !paidEvents
 	if paidEvents {
 		for _, b := range bookings {
-			if bookingHasPayment(b) && (b.PaymentStatus == booking.PaymentStatusPending || b.PaymentStatus == booking.PaymentStatusPaid) {
+			if bookingHasPayment(b) && b.PaymentStatus == booking.PaymentStatusPaid {
 				paidFlowTested = true
 				break
 			}
 		}
 	}
 
+	calendarUsed := false
 	calendarSynced := false
 	for _, source := range sources {
-		if source.Enabled && source.LastSync != "Never" && strings.TrimSpace(source.LastSync) != "" {
+		if source.Enabled {
+			calendarUsed = true
+		}
+		if source.Enabled && source.LastSuccessfulSync != "Never" && strings.TrimSpace(source.LastSuccessfulSync) != "" {
 			calendarSynced = true
 			break
 		}
 	}
 
 	items := []OnboardingChecklistItem{
-		checklistItem("First event created", "Create one real booking link with clear timezone, invitee instructions, and availability people can use.", len(configs) > 0, firstEventURL),
-		checklistItem("Booking link copied and tested", "Open the public link from the event card, copy it, and make one test booking as an invitee.", bookingTested, bookingURL),
-		checklistItem("Calendar synced", "Add an iCal source and run sync if external busy time should block slots.", calendarSynced, "#calendar-sync"),
+		checklistItem("First event created", "Create one real booking link with clear timezone, invitee instructions, and availability people can use.", len(configs) > 0, "Verified", firstEventURL),
+		checklistItem("Signed-out test booking completed", "Open the public link from the event card and complete one booking as an invitee before sharing it.", bookingTested, "Verified", bookingURL),
+	}
+	if calendarUsed {
+		items = append(items, checklistItem("Calendar sync verified", "Run sync for enabled iCal sources so external busy time blocks public slots.", calendarSynced, "Verified", "#calendar-sync"))
+	} else {
+		items = append(items, OnboardingChecklistItem{Label: "Calendar sync", Detail: "No enabled calendar sources saved. Add one only if external busy time should block slots.", Status: "Not needed", Done: true, URL: "#calendar-sync"})
 	}
 	if paidEvents {
-		items = append(items, checklistItem("Paid flow tested", "Book a paid event, submit a payment reference, and confirm the manual payment as an admin.", paidFlowTested, bookingURL))
+		items = append(items, checklistItem("Paid flow rehearsed", "Book a paid event, submit a payment reference, and confirm the manual payment as an admin.", paidFlowTested, "Verified", bookingURL))
 	} else {
-		items = append(items, OnboardingChecklistItem{Label: "Paid flow tested", Detail: "No paid events exist yet.", Status: "Not needed", Done: true})
+		items = append(items, OnboardingChecklistItem{Label: "Paid flow", Detail: "No paid events exist yet.", Status: "Not needed", Done: true})
 	}
 
 	return items
 }
 
-func checklistItem(label, detail string, done bool, itemURL string) OnboardingChecklistItem {
-	status := "Not yet"
+func checklistItem(label, detail string, done bool, doneStatus, itemURL string) OnboardingChecklistItem {
+	status := "Not ready"
 	if done {
-		status = "Done"
+		status = doneStatus
 	}
 	return OnboardingChecklistItem{Label: label, Detail: detail, Status: status, Done: done, URL: itemURL}
+}
+
+func hasConfirmedBooking(bookings []booking.Booking) bool {
+	for _, b := range bookings {
+		if b.Status == booking.BookingStatusConfirmed {
+			return true
+		}
+	}
+	return false
+}
+
+func readinessSummary(items []OnboardingChecklistItem) (string, string) {
+	for _, item := range items {
+		if !item.Done {
+			return "Not ready to share", "Finish the checklist before sending booking links to real invitees."
+		}
+	}
+	return "Ready to share", "The required launch checks are complete for this workspace."
 }
 
 func scheduledBookingView(pageSlug string, eventNames map[string]string, b booking.Booking) ScheduledBooking {
@@ -601,7 +662,7 @@ func scheduledBookingView(pageSlug string, eventNames map[string]string, b booki
 	hasPayment := bookingHasPayment(b)
 	payment := ""
 	if hasPayment {
-		payment = bookingPaymentLabel(b.PaymentStatus, paymentExpiry)
+		payment = bookingPaymentLabel(b, paymentExpiry)
 	}
 	return ScheduledBooking{
 		UID:              b.UID,
@@ -609,6 +670,7 @@ func scheduledBookingView(pageSlug string, eventNames map[string]string, b booki
 		Event:            eventName,
 		Time:             b.Start.Format("2006-01-02 15:04") + "-" + b.End.Format("15:04"),
 		Status:           b.Status,
+		StatusLabel:      bookingStatusLabel(b),
 		Payment:          payment,
 		PaymentReference: strings.TrimSpace(b.PaymentReference),
 		HasPayment:       hasPayment,
@@ -830,7 +892,9 @@ func BuildBookingDetail(repo Repository, pageSlug, uid string) (BookingDetailPag
 		Notes:               fallbackString(strings.TrimSpace(saved.CustomerNotes), "-"),
 		Guests:              guests,
 		Status:              saved.Status,
+		StatusLabel:         bookingStatusLabel(saved),
 		PaymentStatus:       saved.PaymentStatus,
+		PaymentStatusLabel:  paymentStatusLabel(saved),
 		HasPayment:          hasPayment,
 		PaymentExpiry:       paymentExpiryText(saved),
 		PaymentReference:    fallbackString(strings.TrimSpace(saved.PaymentReference), "-"),
@@ -864,6 +928,43 @@ func paymentEventLabel(eventType string) string {
 		return "Hold expired"
 	default:
 		return eventType
+	}
+}
+
+func bookingStatusLabel(saved booking.Booking) string {
+	if saved.Status == booking.BookingStatusPending && saved.PaymentStatus == booking.PaymentStatusPending {
+		return "Pending hold"
+	}
+	switch saved.Status {
+	case booking.BookingStatusConfirmed:
+		if saved.PaymentStatus == booking.PaymentStatusPaid {
+			return "Confirmed and paid"
+		}
+		return "Confirmed"
+	case booking.BookingStatusExpired:
+		return "Expired"
+	case booking.BookingStatusCancelled:
+		return "Cancelled"
+	case booking.BookingStatusPending:
+		return "Pending"
+	default:
+		return saved.Status
+	}
+}
+
+func paymentStatusLabel(saved booking.Booking) string {
+	switch saved.PaymentStatus {
+	case booking.PaymentStatusPending:
+		if strings.TrimSpace(saved.PaymentReference) != "" {
+			return "Reference submitted, waiting for host confirmation"
+		}
+		return "Waiting for host confirmation"
+	case booking.PaymentStatusPaid:
+		return "Confirmed/paid"
+	case booking.PaymentStatusNone:
+		return "No payment required"
+	default:
+		return saved.PaymentStatus
 	}
 }
 
@@ -1037,7 +1138,8 @@ func BuildBookingPage(repo PublicRepository, pageSlug, eventSlug string, date ti
 		Timezone:            config.Timezone,
 		TimezoneCopy:        "All available times are shown in " + config.Timezone + ".",
 		TrustCopy:           pageName + " uses this booking page to reserve real availability for " + config.Name + ".",
-		PolicyCopy:          "Need to cancel or reschedule? Use the manage link in your confirmation email. If payment is required, the time is held until the payment deadline and confirmed manually by the host.",
+		PolicyCopy:          "Need to cancel or reschedule? Use the manage link in your confirmation email while the booking is active. If payment is required, the time is held until the payment deadline and confirmed manually by the host.",
+		NextCopy:            "After you submit, you will see a confirmation page and receive an email with the manage link for this booking.",
 		ContactCopy:         publicContactCopy(hostEmail),
 		HostEmail:           hostEmail,
 		Date:                date.Format("2006-01-02"),
@@ -1092,9 +1194,25 @@ func publicHostEmail(repo PublicRepository, hostUserUID string) string {
 
 func publicContactCopy(email string) string {
 	if strings.TrimSpace(email) != "" {
-		return "Questions before booking? Contact " + strings.TrimSpace(email) + "."
+		return "Questions? Contact " + strings.TrimSpace(email) + "."
 	}
-	return "Questions before booking? Use the contact details your host shared with you."
+	return "Questions? Reply to your booking email or use the contact details the host shared with you."
+}
+
+func publicBookingContextCopy(eventName, pageName string) string {
+	eventName = fallbackString(strings.TrimSpace(eventName), "this booking")
+	pageName = strings.TrimSpace(pageName)
+	if pageName == "" {
+		return "This booking is for " + eventName + "."
+	}
+	return "This booking is for " + eventName + " with " + pageName + "."
+}
+
+func publicBookingPolicyCopy(hasPayment bool) string {
+	if hasPayment {
+		return "Use this page to manage the booking while it is active. Pending paid holds are only reserved until the payment deadline; confirmed payments are handled by the host."
+	}
+	return "Use this page to reschedule or cancel while the booking is active."
 }
 
 func humanizeSlug(slug string) string {
@@ -1325,17 +1443,26 @@ func buildSlotSelector(slotRequest booking.SlotRequest, date time.Time) (SlotSel
 func NewBookingSuccess(saved booking.Booking, config booking.EventConfig) BookingSuccess {
 	pendingPayment := saved.Status == booking.BookingStatusPending && saved.PaymentStatus == booking.PaymentStatusPending
 	hasPayment := bookingHasPayment(saved)
+	context := newPublicBookingContext(saved, config, "", "", hasPayment)
 	return BookingSuccess{
 		UID:                 saved.UID,
+		EventName:           context.EventName,
+		PageName:            context.PageName,
 		CustomerName:        saved.CustomerName,
 		Start:               saved.Start.Format("2006-01-02 15:04"),
 		End:                 saved.End.Format("15:04"),
+		Timezone:            context.Timezone,
 		Status:              saved.Status,
+		StatusLabel:         bookingStatusLabel(saved),
 		PaymentStatus:       saved.PaymentStatus,
+		PaymentStatusLabel:  paymentStatusLabel(saved),
 		Paid:                hasPayment,
 		HasPayment:          hasPayment,
 		PaymentExpiry:       paymentExpiryText(saved),
 		PaymentInstructions: strings.TrimSpace(config.PaymentInstructions),
+		ContextCopy:         context.ContextCopy,
+		PolicyCopy:          context.PolicyCopy,
+		ContactCopy:         context.ContactCopy,
 		ManageURL:           "/bookings/" + url.PathEscape(saved.UID) + "/manage?token=" + url.QueryEscape(saved.ManageToken),
 		BookAnotherURL:      publicEventURL(saved.PageSlug, saved.EventSlug),
 		PendingPayment:      pendingPayment,
@@ -1343,7 +1470,18 @@ func NewBookingSuccess(saved booking.Booking, config booking.EventConfig) Bookin
 	}
 }
 
-func bookingPaymentLabel(status, expiry string) string {
+func (success *BookingSuccess) ApplyPublicContext(saved booking.Booking, config booking.EventConfig, pageName, hostEmail string) {
+	context := newPublicBookingContext(saved, config, pageName, hostEmail, success.HasPayment)
+	success.EventName = context.EventName
+	success.PageName = context.PageName
+	success.Timezone = context.Timezone
+	success.ContextCopy = context.ContextCopy
+	success.PolicyCopy = context.PolicyCopy
+	success.ContactCopy = context.ContactCopy
+}
+
+func bookingPaymentLabel(saved booking.Booking, expiry string) string {
+	status := paymentStatusLabel(saved)
 	if expiry == "" {
 		return status
 	}
@@ -1372,16 +1510,25 @@ func NewBookingCancelPage(saved booking.Booking, token string, cancelled bool) B
 	canManage := saved.Status == booking.BookingStatusConfirmed || saved.Status == booking.BookingStatusPending
 	canSubmitPaymentReference := saved.Status == booking.BookingStatusPending && saved.PaymentStatus == booking.PaymentStatusPending && !saved.ExpiresAt.IsZero()
 	hasPayment := bookingHasPayment(saved)
+	context := newPublicBookingContext(saved, booking.EventConfig{}, "", "", hasPayment)
 	return BookingCancelPage{
 		UID:                       saved.UID,
+		EventName:                 context.EventName,
+		PageName:                  context.PageName,
 		CustomerName:              saved.CustomerName,
 		Start:                     saved.Start.Format("2006-01-02 15:04"),
 		End:                       saved.End.Format("15:04"),
+		Timezone:                  context.Timezone,
 		Status:                    saved.Status,
+		StatusLabel:               bookingStatusLabel(saved),
 		PaymentStatus:             saved.PaymentStatus,
+		PaymentStatusLabel:        paymentStatusLabel(saved),
 		HasPayment:                hasPayment,
 		PaymentExpiry:             paymentExpiryText(saved),
 		PaymentReference:          strings.TrimSpace(saved.PaymentReference),
+		ContextCopy:               context.ContextCopy,
+		PolicyCopy:                context.PolicyCopy,
+		ContactCopy:               context.ContactCopy,
 		PaymentReferenceURL:       "/bookings/" + url.PathEscape(saved.UID) + "/payment-reference?token=" + url.QueryEscape(token),
 		CancelURL:                 "/bookings/" + url.PathEscape(saved.UID) + "/cancel?token=" + url.QueryEscape(token),
 		RescheduleURL:             "/bookings/" + url.PathEscape(saved.UID) + "/reschedule?token=" + url.QueryEscape(token),
@@ -1393,13 +1540,30 @@ func NewBookingCancelPage(saved booking.Booking, token string, cancelled bool) B
 	}
 }
 
+func (page *BookingCancelPage) ApplyPublicContext(saved booking.Booking, config booking.EventConfig, pageName, hostEmail string) {
+	context := newPublicBookingContext(saved, config, pageName, hostEmail, page.HasPayment)
+	page.EventName = context.EventName
+	page.PageName = context.PageName
+	page.Timezone = context.Timezone
+	page.ContextCopy = context.ContextCopy
+	page.PolicyCopy = context.PolicyCopy
+	page.ContactCopy = context.ContactCopy
+}
+
 func NewBookingReschedulePage(saved booking.Booking, token string, config booking.EventConfig, date time.Time, slots []booking.Slot, err error, rescheduled bool) BookingReschedulePage {
+	context := newPublicBookingContext(saved, config, "", "", bookingHasPayment(saved))
 	page := BookingReschedulePage{
 		UID:            saved.UID,
 		Token:          token,
+		EventName:      context.EventName,
+		PageName:       context.PageName,
 		CustomerName:   saved.CustomerName,
 		CurrentStart:   saved.Start.Format("2006-01-02 15:04"),
 		CurrentEnd:     saved.End.Format("15:04"),
+		Timezone:       context.Timezone,
+		ContextCopy:    context.ContextCopy,
+		PolicyCopy:     context.PolicyCopy,
+		ContactCopy:    context.ContactCopy,
 		Date:           date.Format("2006-01-02"),
 		DateURL:        "/bookings/" + url.PathEscape(saved.UID) + "/reschedule",
 		RescheduleURL:  "/bookings/" + url.PathEscape(saved.UID) + "/reschedule?token=" + url.QueryEscape(token),
@@ -1425,6 +1589,43 @@ func NewBookingReschedulePage(saved booking.Booking, token string, config bookin
 		})
 	}
 	return page
+}
+
+func (page *BookingReschedulePage) ApplyPublicContext(saved booking.Booking, config booking.EventConfig, pageName, hostEmail string) {
+	context := newPublicBookingContext(saved, config, pageName, hostEmail, bookingHasPayment(saved))
+	page.EventName = context.EventName
+	page.PageName = context.PageName
+	page.Timezone = context.Timezone
+	page.ContextCopy = context.ContextCopy
+	page.PolicyCopy = context.PolicyCopy
+	page.ContactCopy = context.ContactCopy
+}
+
+type publicBookingContext struct {
+	EventName   string
+	PageName    string
+	Timezone    string
+	ContextCopy string
+	PolicyCopy  string
+	ContactCopy string
+}
+
+func newPublicBookingContext(saved booking.Booking, config booking.EventConfig, pageName, hostEmail string, hasPayment bool) publicBookingContext {
+	eventName := fallbackString(strings.TrimSpace(config.Name), strings.TrimSpace(saved.EventSlug))
+	if eventName == "" {
+		eventName = "this booking"
+	}
+	pageSlug := fallbackString(strings.TrimSpace(config.PageSlug), strings.TrimSpace(saved.PageSlug))
+	pageName = fallbackString(strings.TrimSpace(pageName), fallbackString(humanizeSlug(pageSlug), pageSlug))
+	timezone := strings.TrimSpace(config.Timezone)
+	return publicBookingContext{
+		EventName:   eventName,
+		PageName:    pageName,
+		Timezone:    timezone,
+		ContextCopy: publicBookingContextCopy(eventName, pageName),
+		PolicyCopy:  publicBookingPolicyCopy(hasPayment),
+		ContactCopy: publicContactCopy(hostEmail),
+	}
 }
 
 func publicEventURL(pageSlug, eventSlug string) string {

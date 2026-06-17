@@ -349,23 +349,32 @@ func TestPublicCancelPageAndFormFlow(t *testing.T) {
 }
 
 func TestPublicManagePageOffersReschedule(t *testing.T) {
-	repo := &recordingBookingRepository{listed: []booking.Booking{{
-		UID:           "uid_1",
-		ManageToken:   "manage_token",
-		PageSlug:      "sales",
-		EventSlug:     "intro-call",
-		CustomerName:  "Ada Lovelace",
-		Status:        booking.BookingStatusConfirmed,
-		PaymentStatus: booking.PaymentStatusNone,
-		Start:         time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC),
-		End:           time.Date(2026, time.January, 12, 9, 30, 0, 0, time.UTC),
-	}}}
+	repo := &recordingBookingRepository{
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "Europe/Warsaw"},
+		hostEmails:  map[string]string{"host_a": "host@example.com"},
+		listed: []booking.Booking{{
+			UID:           "uid_1",
+			ManageToken:   "manage_token",
+			PageSlug:      "sales",
+			EventSlug:     "intro-call",
+			CustomerName:  "Ada Lovelace",
+			Status:        booking.BookingStatusConfirmed,
+			PaymentStatus: booking.PaymentStatusNone,
+			Start:         time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC),
+			End:           time.Date(2026, time.January, 12, 9, 30, 0, 0, time.UTC),
+		}},
+	}
 	recorder := httptest.NewRecorder()
 
 	NewCancelBookingHandler(repo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/bookings/uid_1/manage?token=manage_token", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	for _, want := range []string{"Reschedule", `/bookings/uid_1/reschedule?token=manage_token`, "This booking is for Intro Call with Sales.", "All times are shown in Europe/Warsaw.", "Questions? Contact host@example.com."} {
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Fatalf("body missing %q: %s", want, recorder.Body.String())
+		}
 	}
 	if !strings.Contains(recorder.Body.String(), "Reschedule") || !strings.Contains(recorder.Body.String(), `/bookings/uid_1/reschedule?token=manage_token`) {
 		t.Fatalf("body missing reschedule action: %s", recorder.Body.String())
@@ -600,6 +609,7 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 			MaxFuture:    365 * 24 * time.Hour,
 			Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}},
 		},
+		hostEmails: map[string]string{"host_a": "host@example.com"},
 		listed: []booking.Booking{{
 			UID:               "uid_1",
 			ManageToken:       "manage_token",
@@ -625,6 +635,11 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 	if pageRecorder.Code != http.StatusOK {
 		t.Fatalf("page status = %d, want %d, body %s", pageRecorder.Code, http.StatusOK, pageRecorder.Body.String())
 	}
+	for _, want := range []string{"Choose a new time", "10:00", "This booking is for Intro Call with Sales.", "All times are shown in UTC.", "Your old time stays booked until the reschedule succeeds.", "Questions? Contact host@example.com."} {
+		if !strings.Contains(pageRecorder.Body.String(), want) {
+			t.Fatalf("page body missing %q: %s", want, pageRecorder.Body.String())
+		}
+	}
 	if !strings.Contains(pageRecorder.Body.String(), "Choose a new time") || !strings.Contains(pageRecorder.Body.String(), "10:00") {
 		t.Fatalf("page body missing slots: %s", pageRecorder.Body.String())
 	}
@@ -648,7 +663,7 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 
 	doneRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(doneRecorder, httptest.NewRequest(http.MethodGet, postRecorder.Header().Get("Location"), nil))
-	if doneRecorder.Code != http.StatusOK || !strings.Contains(doneRecorder.Body.String(), "Your booking is rescheduled") || !strings.Contains(doneRecorder.Body.String(), "2026-07-13 10:00") {
+	if doneRecorder.Code != http.StatusOK || !strings.Contains(doneRecorder.Body.String(), "Your booking is rescheduled") || !strings.Contains(doneRecorder.Body.String(), "2026-07-13 10:00") || !strings.Contains(doneRecorder.Body.String(), "A confirmation email will include your updated booking details") {
 		t.Fatalf("done = %d %s", doneRecorder.Code, doneRecorder.Body.String())
 	}
 }
@@ -1040,7 +1055,7 @@ func TestManualPaymentConfirmHandlerSendsConfirmationEmail(t *testing.T) {
 	if len(repo.emailSent) != 1 || repo.emailSent[0].kind != email.DeliveryBookingConfirmation || repo.emailSent[0].recipient != "ada@example.com" {
 		t.Fatalf("email sent = %#v, want booking confirmation", repo.emailSent)
 	}
-	if len(sender.messages) != 1 || !strings.Contains(sender.messages[0].TextBody, "Payment received. Your paid booking is now fully confirmed.") {
+	if len(sender.messages) != 1 || !strings.Contains(sender.messages[0].TextBody, "Payment confirmed. Your booking is confirmed/paid.") {
 		t.Fatalf("confirmation email = %#v, want payment received copy", sender.messages)
 	}
 }

@@ -98,7 +98,7 @@ func TestNotifierSendsPendingPaidEmailToCustomerAndGuests(t *testing.T) {
 		t.Fatalf("sent messages = %d, want 2", len(sender.messages))
 	}
 	customerBody := sender.messages[0].TextBody
-	for _, want := range []string{"Payment hold expires:", "Payment instructions: Send a bank transfer", "Manage booking and add a payment reference", "transfer title, reference number, or note"} {
+	for _, want := range []string{"manual, host-confirmed payment flow", "Payment hold expires:", "Payment instructions: Send a bank transfer", "Manage booking and add a payment reference", "transfer title, reference number, or note", "waits for host confirmation"} {
 		if !strings.Contains(customerBody, want) {
 			t.Fatalf("customer pending paid body missing %q: %q", want, customerBody)
 		}
@@ -150,10 +150,10 @@ func TestNotifierSendsHostPaymentConfirmedNotification(t *testing.T) {
 		t.Fatalf("sent messages = %d, want 1 host message", len(sender.messages))
 	}
 	msg := sender.messages[0]
-	if msg.To[0] != "host@example.com" || msg.Subject != "Booking payment confirmed: Intro Call" {
+	if msg.To[0] != "host@example.com" || msg.Subject != "Booking confirmed/paid: Intro Call" {
 		t.Fatalf("message = %#v, want host payment-confirmed message", msg)
 	}
-	for _, want := range []string{"A booking has been payment confirmed.", "Payment reference: transfer ABC-123", "Workspace booking: /app/pages/sales/workspace/bookings/booking_1"} {
+	for _, want := range []string{"Booking state: confirmed/paid.", "Payment reference: transfer ABC-123", "Workspace booking: /app/pages/sales/workspace/bookings/booking_1"} {
 		if !strings.Contains(msg.TextBody, want) {
 			t.Fatalf("host payment-confirmed body missing %q: %q", want, msg.TextBody)
 		}

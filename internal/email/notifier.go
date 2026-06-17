@@ -94,15 +94,15 @@ func (n Notifier) SendHostBookingConfirmed(ctx context.Context, config booking.E
 }
 
 func (n Notifier) SendHostPaidHold(ctx context.Context, config booking.EventConfig, b booking.Booking, hostEmail, workspaceURL string) {
-	n.sendHostBooking(ctx, DeliveryHostPaidHold, "pending payment", config, b, hostEmail, workspaceURL)
+	n.sendHostBooking(ctx, DeliveryHostPaidHold, "pending hold", config, b, hostEmail, workspaceURL)
 }
 
 func (n Notifier) SendHostPaymentConfirmed(ctx context.Context, config booking.EventConfig, b booking.Booking, hostEmail, workspaceURL string) {
-	n.sendHostBooking(ctx, DeliveryHostPaymentConfirmed, "payment confirmed", config, b, hostEmail, workspaceURL)
+	n.sendHostBooking(ctx, DeliveryHostPaymentConfirmed, "confirmed/paid", config, b, hostEmail, workspaceURL)
 }
 
 func (n Notifier) SendHostPaymentReference(ctx context.Context, config booking.EventConfig, b booking.Booking, hostEmail, workspaceURL string) {
-	n.sendHostBooking(ctx, DeliveryHostPaymentReference, "payment reference submitted", config, b, hostEmail, workspaceURL)
+	n.sendHostBooking(ctx, DeliveryHostPaymentReference, "reference submitted, waiting for host confirmation", config, b, hostEmail, workspaceURL)
 }
 
 func (n Notifier) SendHostBookingCancellation(ctx context.Context, config booking.EventConfig, b booking.Booking, hostEmail, workspaceURL string) {

@@ -47,7 +47,7 @@ func TestRenderPaidBookingConfirmationShowsPaymentReceived(t *testing.T) {
 		t.Fatalf("render confirmation: %v", err)
 	}
 
-	if !strings.Contains(msg.TextBody, "Payment received. Your paid booking is now fully confirmed.") {
+	if !strings.Contains(msg.TextBody, "Payment confirmed. Your booking is confirmed/paid.") {
 		t.Fatalf("confirmation body missing payment received copy: %q", msg.TextBody)
 	}
 }
@@ -73,16 +73,18 @@ func TestRenderBookingPendingPayment(t *testing.T) {
 		t.Fatalf("render pending payment: %v", err)
 	}
 
-	if msg.Subject != "Payment needed to hold your booking: Consultation" {
+	if msg.Subject != "Pending hold: payment needed for Consultation" {
 		t.Fatalf("unexpected subject: %q", msg.Subject)
 	}
 	for _, want := range []string{
 		"Your time is held while manual payment is pending.",
+		"This is a manual, host-confirmed payment flow.",
 		"Payment hold expires: ",
 		"Payment instructions: Send a bank transfer to ACME before the hold expires.",
 		"Manage booking and add a payment reference: https://example.com/manage/booking-123",
 		"transfer title, reference number, or note for the host",
-		"confirm payment manually before the booking is fully confirmed",
+		"Once your reference is submitted, the booking waits for host confirmation.",
+		"confirm payment manually before the booking is confirmed/paid",
 	} {
 		if !strings.Contains(msg.TextBody, want) {
 			t.Fatalf("pending payment body missing %q: %q", want, msg.TextBody)
@@ -120,7 +122,7 @@ func TestRenderHostBookingNotificationIncludesPaymentAndWorkspaceDetails(t *test
 		CustomerEmail:       "ada@example.com",
 		Start:               start,
 		End:                 start.Add(30 * time.Minute),
-		Status:              "pending payment",
+		Status:              "pending hold",
 		PaymentDeadline:     start.Add(-time.Hour),
 		PaymentReference:    "transfer ABC-123",
 		PaymentInstructions: "Use transfer title INV-123.",
@@ -130,10 +132,10 @@ func TestRenderHostBookingNotificationIncludesPaymentAndWorkspaceDetails(t *test
 		t.Fatalf("render host notification: %v", err)
 	}
 
-	if msg.Subject != "Booking pending payment: Consultation" || len(msg.To) != 1 || msg.To[0] != "host@example.com" {
+	if msg.Subject != "Booking pending hold: Consultation" || len(msg.To) != 1 || msg.To[0] != "host@example.com" {
 		t.Fatalf("message = %#v, want host pending payment subject and recipient", msg)
 	}
-	for _, want := range []string{"Payment deadline:", "Payment reference: transfer ABC-123", "Payment instructions: Use transfer title INV-123.", "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1"} {
+	for _, want := range []string{"Booking state: pending hold.", "Payment deadline:", "Payment reference: transfer ABC-123", "Payment instructions: Use transfer title INV-123.", "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1"} {
 		if !strings.Contains(msg.TextBody, want) {
 			t.Fatalf("host notification missing %q: %q", want, msg.TextBody)
 		}

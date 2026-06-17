@@ -65,7 +65,7 @@ func RenderBookingPendingPayment(data BookingEmailData) (Message, error) {
 		return Message{}, err
 	}
 
-	subject := fmt.Sprintf("Payment needed to hold your booking: %s", data.EventName)
+	subject := fmt.Sprintf("Pending hold: payment needed for %s", data.EventName)
 	text := renderPendingPaymentBody(data)
 
 	return Message{
@@ -177,7 +177,7 @@ func renderBookingBody(data BookingEmailData, status string) string {
 	b.WriteString(status)
 	b.WriteString(".\n\n")
 	if status == "confirmed" && data.PaymentStatus == "paid" {
-		b.WriteString("Payment received. Your paid booking is now fully confirmed.\n\n")
+		b.WriteString("Payment confirmed. Your booking is confirmed/paid.\n\n")
 	}
 	b.WriteString("Event: ")
 	b.WriteString(data.EventName)
@@ -215,7 +215,7 @@ func renderPendingPaymentBody(data BookingEmailData) string {
 		b.WriteString(strings.TrimSpace(data.CustomerName))
 	}
 	b.WriteString(",\n\n")
-	b.WriteString("Your time is held while manual payment is pending. Please complete payment before the deadline so the hold does not expire.\n\n")
+	b.WriteString("Your time is held while manual payment is pending. This is a manual, host-confirmed payment flow. Please complete payment before the deadline so the hold does not expire.\n\n")
 	b.WriteString("Event: ")
 	b.WriteString(data.EventName)
 	b.WriteString("\n")
@@ -239,14 +239,14 @@ func renderPendingPaymentBody(data BookingEmailData) string {
 		b.WriteString("Manage booking and add a payment reference: ")
 		b.WriteString(strings.TrimSpace(data.ManageURL))
 		b.WriteString("\n")
-		b.WriteString("After payment, use the manage link to add a transfer title, reference number, or note for the host.\n")
+		b.WriteString("After payment, use the manage link to add a transfer title, reference number, or note for the host. Once your reference is submitted, the booking waits for host confirmation.\n")
 	}
 	if strings.TrimSpace(data.DeclineURL) != "" {
 		b.WriteString("Decline this invitation: ")
 		b.WriteString(strings.TrimSpace(data.DeclineURL))
 		b.WriteString("\n")
 	}
-	b.WriteString("The host or admin will confirm payment manually before the booking is fully confirmed.\n")
+	b.WriteString("The host or admin will confirm payment manually before the booking is confirmed/paid.\n")
 
 	return b.String()
 }
@@ -254,7 +254,7 @@ func renderPendingPaymentBody(data BookingEmailData) string {
 func renderHostBookingBody(data HostBookingEmailData, status string) string {
 	var b strings.Builder
 	b.WriteString("Hello,\n\n")
-	b.WriteString("A booking has been ")
+	b.WriteString("Booking state: ")
 	b.WriteString(status)
 	b.WriteString(".\n\n")
 	b.WriteString("Event: ")

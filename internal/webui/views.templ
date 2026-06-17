@@ -22,7 +22,7 @@ templ SetupPage(errorText string) {
 					<div>
 						<p class="eyebrow">GoMeet setup</p>
 						<h1>Create the first admin</h1>
-						<p class="hero-copy">Setup is only available before any login-capable admin exists.</p>
+						<p class="hero-copy">Setup is only available before any login-capable admin exists. After this, you will land in the default workspace to create and test your first booking link.</p>
 					</div>
 				</section>
 				<section class="card event-form-card">
@@ -79,7 +79,7 @@ templ AdminUsersPageView(page AdminUsersPage) {
 					<div>
 						<p class="eyebrow">GoMeet admin</p>
 						<h1>Users & workspaces</h1>
-						<p class="hero-copy">Create login users and manage which users can work inside each page workspace.</p>
+						<p class="hero-copy">Create login users and choose who can access each booking workspace.</p>
 					</div>
 					<div class="hero-actions">
 						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
@@ -184,8 +184,8 @@ templ AdminStatusPageView(page AdminStatusPage) {
 				<section class="hero">
 					<div>
 						<p class="eyebrow">GoMeet admin</p>
-						<h1>Deployment status</h1>
-						<p class="hero-copy">Confirm the install is ready for real invitees, then keep an eye on queues and sync failures.</p>
+						<h1>{ page.ReadinessTitle }</h1>
+						<p class="hero-copy">{ page.ReadinessCopy }</p>
 					</div>
 					<div class="hero-actions">
 						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
@@ -211,7 +211,7 @@ templ AdminStatusPageView(page AdminStatusPage) {
 						</ul>
 					</section>
 				}
-				@OnboardingChecklist("First-run checklist", "Finish these before sharing GoMeet with customers.", page.Onboarding)
+				@OnboardingChecklist("Ready to share checklist", "Configured means the setting exists. Verified means GoMeet has observed the product flow working.", page.Onboarding)
 				<section class="status-grid" aria-label="Worker status">
 					<div class="card status-card">
 						<p class="eyebrow">Email worker</p>
@@ -351,6 +351,7 @@ templ OnboardingChecklist(title string, copy string, items []OnboardingChecklist
 		<div class="onboarding-list">
 			for _, item := range items {
 				<article class="onboarding-item">
+					<div class={ templ.KV("onboarding-marker", true), templ.KV("onboarding-marker-ready", item.Done) } aria-hidden="true"></div>
 					<div>
 						<strong>{ item.Label }</strong>
 						<p>{ item.Detail }</p>
@@ -375,8 +376,8 @@ templ WorkspacePage(workspace Workspace) {
 				<section class="hero">
 					<div>
 						<p class="eyebrow">GoMeet workspace</p>
-						<h1>{ workspace.PageSlug } booking links</h1>
-						<p class="hero-copy">Create booking links, test the invitee flow, confirm SMTP delivery, and keep availability honest before you share the page.</p>
+						<h1>{ workspace.ReadinessTitle }</h1>
+						<p class="hero-copy">{ workspace.ReadinessCopy }</p>
 					</div>
 					<div class="hero-actions">
 						<div class="pill">{ workspace.EventCount } event links</div>
@@ -387,7 +388,7 @@ templ WorkspacePage(workspace Workspace) {
 						<a class="button" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace/events/new") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Create event</a>
 					</div>
 				</section>
-					@OnboardingChecklist("Workspace launch checklist", "Use this as the short path from empty workspace to a tested public booking page. Admin-wide SMTP, public URL, and worker checks live on Status.", workspace.Onboarding)
+					@OnboardingChecklist("Workspace ready to share checklist", "Verified means this workspace has observed the booking or sync flow working. Admin-wide SMTP, public URL, and worker checks live on Status.", workspace.Onboarding)
 				<div class="layout">
 					<section class="events" aria-label="Event links">
 						if len(workspace.Events) == 0 {
@@ -561,9 +562,9 @@ templ ScheduledMeetingRow(meeting ScheduledBooking) {
 			</div>
 			<time>{ meeting.Time }</time>
 			if meeting.HasPayment {
-				<span>{ meeting.Status } / payment: { meeting.Payment }</span>
+				<span>{ meeting.StatusLabel } / payment: { meeting.Payment }</span>
 			} else {
-				<span>{ meeting.Status }</span>
+				<span>{ meeting.StatusLabel }</span>
 			}
 		</a>
 	</article>
@@ -598,9 +599,9 @@ templ WorkspaceBookingDetailPage(page BookingDetailPage) {
 						<section>
 							<p class="eyebrow">Booking</p>
 							<dl class="meeting-details">
-								<div><dt>Status</dt><dd>{ page.Status }</dd></div>
+								<div><dt>Status</dt><dd>{ page.StatusLabel }</dd></div>
 								if page.HasPayment {
-									<div><dt>Payment</dt><dd>{ page.PaymentStatus }</dd></div>
+									<div><dt>Payment</dt><dd>{ page.PaymentStatusLabel }</dd></div>
 									if page.PaymentReference != "-" {
 										<div><dt>Payment reference/note</dt><dd>{ page.PaymentReference }</dd></div>
 									}
@@ -856,11 +857,12 @@ templ PublicBookingPage(page BookingPage) {
 						<div class="trust-copy">
 							<p>{ page.TrustCopy }</p>
 							<p>{ page.PolicyCopy }</p>
+							<p>{ page.NextCopy }</p>
 							<p>{ page.ContactCopy }</p>
 						</div>
 					if page.Paid {
 						<p class="price-callout">Payment required: { page.Price }</p>
-						<p class="event-meta">Payment is manual and host-confirmed. After you submit, this time is held while you complete payment and share the requested payment reference.</p>
+						<p class="event-meta">Payment is manual and host-confirmed. After you submit, this time is held while you complete payment. Use Manage booking to share the requested payment reference or note with the host.</p>
 					} else {
 						<p class="event-meta">No payment is required. Submit the form to confirm your booking.</p>
 					}
@@ -931,7 +933,7 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 						<div><dt>Timezone</dt><dd>{ calendar.Timezone }</dd></div>
 					</dl>
 					if calendar.Paid {
-						<p class="event-meta">Submitting this form holds the selected time while you complete manual payment. The host confirms payment before the booking is fully confirmed.</p>
+						<p class="event-meta">Submitting this form holds the selected time while you complete manual payment. Use Manage booking afterward to add your payment reference or note. The host confirms payment before the booking is fully confirmed.</p>
 					} else {
 						<p class="event-meta">Submitting this form confirms your booking. No payment is required.</p>
 					}
@@ -1007,7 +1009,7 @@ templ BookingWeekPartial(week WeekCalendar) {
 				if day.Error != "" {
 					<p class="empty">{ day.Error }</p>
 				} else if len(day.Slots) == 0 {
-					<p class="empty">No open slots.</p>
+					<p class="empty">No open slots. Try another week or choose a different available day.</p>
 				} else {
 					<div class="week-slots">
 						for _, slot := range day.Slots {
@@ -1034,7 +1036,7 @@ templ BookingSlotsPartial(selector SlotSelector) {
 		if selector.Error != "" {
 			<p class="empty">{ selector.Error }</p>
 		} else if len(selector.Slots) == 0 {
-			<p class="empty">No open slots on this date.</p>
+			<p class="empty">No open slots on this date. Try another date or switch to Week view.</p>
 		} else {
 			<div class="slot-options">
 				for _, slot := range selector.Slots {
@@ -1052,11 +1054,11 @@ templ BookingSlotsPartial(selector SlotSelector) {
 templ BookingSuccessPage(success BookingSuccess) {
 	<!doctype html>
 	<html lang="en">
-		@AppHead("Booking " + success.Status + " - GoMeet")
+		@AppHead("Booking " + success.StatusLabel + " - GoMeet")
 		<body>
 			<main class="workspace booking-public">
 				<section class="card booking-card success-card">
-					<p class="eyebrow">Booking { success.Status }</p>
+					<p class="eyebrow">Booking { success.StatusLabel }</p>
 					if success.HoldExpired {
 						<h1>Hold expired</h1>
 						<p class="hero-copy">{ success.CustomerName }, the payment hold for { success.Start }-{ success.End } has expired, so this time is no longer reserved.</p>
@@ -1072,8 +1074,12 @@ templ BookingSuccessPage(success BookingSuccess) {
 							<p class="hero-copy">{ success.CustomerName }, your free booking is confirmed for { success.Start }-{ success.End }.</p>
 						}
 					}
+					<p class="event-meta">{ success.ContextCopy }</p>
+					if success.Timezone != "" {
+						<p class="event-meta">All times are shown in { success.Timezone }.</p>
+					}
 					if success.PendingPayment {
-						<p class="event-meta">Payment status: { success.PaymentStatus }. Your time is held while payment is pending. The host or admin will confirm your payment manually before the booking is fully confirmed.</p>
+						<p class="event-meta">Payment status: { success.PaymentStatusLabel }. Your time is held while payment is pending. Use Manage booking to add or update your payment reference for the host. The host or admin will confirm your payment manually before the booking is fully confirmed.</p>
 						if success.PaymentExpiry != "" {
 							<p class="event-meta">Please complete payment before { success.PaymentExpiry } so the hold does not expire.</p>
 						}
@@ -1084,10 +1090,13 @@ templ BookingSuccessPage(success BookingSuccess) {
 							</section>
 						}
 					} else if success.HoldExpired {
-						<p class="event-meta">Payment status: { success.PaymentStatus }. The host cannot confirm payment after the hold expires.</p>
+						<p class="event-meta">Payment status: { success.PaymentStatusLabel }. The host cannot confirm payment after the hold expires.</p>
 					} else if success.HasPayment {
-						<p class="event-meta">Payment status: { success.PaymentStatus }. The host has confirmed payment.</p>
+						<p class="event-meta">Payment status: { success.PaymentStatusLabel }. The host has confirmed payment.</p>
+					} else {
+						<p class="event-meta">Use Manage booking if you need to reschedule or cancel.</p>
 					}
+					<p class="event-meta">{ success.ContactCopy }</p>
 					<div class="success-actions">
 						if success.HoldExpired && success.BookAnotherURL != "" {
 							<a class="button" href={ templ.URL(success.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
@@ -1115,6 +1124,11 @@ templ BookingCancelPageView(page BookingCancelPage) {
 						<p class="eyebrow">Booking cancelled</p>
 						<h1>Your booking is cancelled</h1>
 						<p class="hero-copy">{ page.CustomerName }, this booking for { page.Start }-{ page.End } has been cancelled.</p>
+						<p class="event-meta">{ page.ContextCopy }</p>
+						if page.Timezone != "" {
+							<p class="event-meta">All times are shown in { page.Timezone }.</p>
+						}
+						<p class="event-meta">No further action is needed for this booking. { page.ContactCopy }</p>
 						if page.BookAnotherURL != "" {
 							<a class="button" href={ templ.URL(page.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
 						}
@@ -1130,19 +1144,25 @@ templ BookingCancelPageView(page BookingCancelPage) {
 							<h1>Need to make a change?</h1>
 							<p class="hero-copy">{ page.CustomerName }, your booking is scheduled for { page.Start }-{ page.End }.</p>
 						}
+						<p class="event-meta">{ page.ContextCopy }</p>
+						if page.Timezone != "" {
+							<p class="event-meta">All times are shown in { page.Timezone }.</p>
+						}
 						if page.HasPayment {
-							<p class="event-meta">Status: { page.Status } / payment: { page.PaymentStatus }</p>
+							<p class="event-meta">Status: { page.StatusLabel } / payment: { page.PaymentStatusLabel }</p>
 							if page.PaymentExpiry != "" {
 								<p class="event-meta">Payment deadline: { page.PaymentExpiry }. The host can confirm payment until this hold expires.</p>
 							}
 						} else {
-							<p class="event-meta">Status: { page.Status }</p>
+							<p class="event-meta">Status: { page.StatusLabel }</p>
 						}
+						<p class="event-meta">{ page.PolicyCopy } { page.ContactCopy }</p>
 						if page.CanSubmitPaymentReference {
 							<form class="booking-form" method="post" action={ templ.URL(page.PaymentReferenceURL) }>
 								<label class="field">
 									<span>Payment reference or note <small>optional</small></span>
 									<textarea name="payment_reference" rows="4" placeholder="Transfer title, reference number, or a note for the host.">{ page.PaymentReference }</textarea>
+									<small>Share the transfer title, reference number, or note requested in the payment instructions.</small>
 								</label>
 								<button class="button" type="submit">Save payment reference</button>
 							</form>
@@ -1180,10 +1200,20 @@ templ BookingReschedulePageView(page BookingReschedulePage) {
 						<p class="eyebrow">Booking rescheduled</p>
 						<h1>Your booking is rescheduled</h1>
 						<p class="hero-copy">{ page.CustomerName }, your new time is { page.CurrentStart }-{ page.CurrentEnd }.</p>
+						<p class="event-meta">{ page.ContextCopy }</p>
+						if page.Timezone != "" {
+							<p class="event-meta">All times are shown in { page.Timezone }.</p>
+						}
+						<p class="event-meta">A confirmation email will include your updated booking details. { page.ContactCopy }</p>
 					} else {
 						<p class="eyebrow">Reschedule booking</p>
 						<h1>Choose a new time</h1>
 						<p class="hero-copy">{ page.CustomerName }, your current booking is { page.CurrentStart }-{ page.CurrentEnd }.</p>
+						<p class="event-meta">{ page.ContextCopy }</p>
+						if page.Timezone != "" {
+							<p class="event-meta">All times are shown in { page.Timezone }.</p>
+						}
+						<p class="event-meta">Choose an available replacement time below. Your old time stays booked until the reschedule succeeds. { page.ContactCopy }</p>
 						<form method="get" action={ templ.URL(page.DateURL) }>
 							<input type="hidden" name="token" value={ page.Token }/>
 							<label class="field">
