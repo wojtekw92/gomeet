@@ -414,6 +414,7 @@ type AdminStatusPage struct {
 	PublicURLStatus       string
 	SecureCookiesStatus   string
 	SMTPStatus            string
+	EmailTestRecipient    string
 	ProductionWarnings    []string
 	EmailWorkerStatus     string
 	EmailWorkerConfig     string

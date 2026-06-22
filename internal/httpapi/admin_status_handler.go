@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"gomeet/internal/auth"
 	"gomeet/internal/booking"
 	"gomeet/internal/calendar"
 	"gomeet/internal/email"
@@ -73,6 +74,9 @@ func NewAdminStatusHandler(repo any, config RouterConfig) http.Handler {
 		}
 
 		page := buildAdminStatusPage(repo, config)
+		if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
+			page.EmailTestRecipient = user.Email
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = webui.AdminStatusPageView(page).Render(r.Context(), w)
 	})
@@ -247,9 +251,9 @@ func adminCalendarWarning(source calendar.Source, threshold time.Duration) strin
 func buildAdminOnboardingChecklist(repo any, config RouterConfig) []webui.OnboardingChecklistItem {
 	smtpVerified := adminSMTPVerified(repo)
 	items := []webui.OnboardingChecklistItem{
-		adminChecklistItem("Public URL configured", "Set GOMEET_PUBLIC_URL to the public HTTPS origin used in emails and shared links.", strings.TrimSpace(config.PublicURL) != "", "Configured", "/admin/status"),
-		adminChecklistItem("Secure cookies configured", "Set GOMEET_SECURE_COOKIES=true when users access GoMeet over HTTPS.", config.SecureCookies, "Configured", "/admin/status"),
-		adminChecklistItem("SMTP verified", "Configure SMTP, then complete a test booking or email test so at least one delivery is sent.", smtpVerified, "Verified", "/admin/status"),
+		adminChecklistItem("Public URL configured", "Set GOMEET_PUBLIC_URL to the public HTTPS origin used in emails and shared links.", strings.TrimSpace(config.PublicURL) != "", "Configured", "/admin/status#deployment-health"),
+		adminChecklistItem("Secure cookies configured", "Set GOMEET_SECURE_COOKIES=true when users access GoMeet over HTTPS.", config.SecureCookies, "Configured", "/admin/status#deployment-health"),
+		adminChecklistItem("SMTP verified", "Configure SMTP, then complete a test booking or email test so at least one delivery is sent.", smtpVerified, "Verified", "/admin/email/test"),
 	}
 	if !smtpVerified && config.SMTPConfigured {
 		items[2].Status = "Configured"

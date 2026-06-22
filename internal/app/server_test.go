@@ -1244,7 +1244,7 @@ func TestAdminUsersPageManagesUsersAndWorkspaceMembers(t *testing.T) {
 		t.Fatalf("final admin users status = %d, body %s", finalResponse.Code, finalResponse.Body.String())
 	}
 	body := finalResponse.Body.String()
-	for _, want := range []string{"member@example.com", "UID: member@example.com", "operator@example.com", "Support", "/support", "member@example.com (member@example.com, member)", "Members can access the workspace"} {
+	for _, want := range []string{"member@example.com", "UID: member@example.com", "operator@example.com", "Support", "/support", "member@example.com (member@example.com, member)", "Workspace roles are beta access labels", "they do not enforce different workspace permissions yet"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin users page missing %q: %s", want, body)
 		}

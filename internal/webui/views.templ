@@ -79,7 +79,7 @@ templ AdminUsersPageView(page AdminUsersPage) {
 					<div>
 						<p class="eyebrow">GoMeet admin</p>
 						<h1>Users & workspaces</h1>
-						<p class="hero-copy">Create login users and choose who can access each booking workspace.</p>
+						<p class="hero-copy">Create login users and choose who can access each booking workspace. Workspace roles are beta access labels until permissions are enforced.</p>
 					</div>
 					<div class="hero-actions">
 						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
@@ -146,7 +146,7 @@ templ AdminUsersPageView(page AdminUsersPage) {
 							</select></label>
 							<label class="field"><span>Role</span><select name="role"><option value="member">member</option><option value="admin">admin</option><option value="owner">owner</option></select></label>
 						</div>
-						<p class="event-meta">Members can access the workspace. Admin and owner are labels for workspace operators.</p>
+						<p class="event-meta">Members can access the workspace. Member, admin, and owner are beta access labels for now; they do not enforce different workspace permissions yet.</p>
 						<button class="button" type="submit">Add member</button>
 					</form>
 					<div class="scheduled-list">
@@ -192,13 +192,21 @@ templ AdminStatusPageView(page AdminStatusPage) {
 						<a class="button secondary-button" href="/admin/users" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
 					</div>
 				</section>
-				<section class="status-grid" aria-label="Deployment health">
+				<section id="deployment-health" class="status-grid" aria-label="Deployment health">
 					@StatusCard("Build", "Version", page.BuildInfo)
 					@StatusCard("Database", "Connectivity", page.DatabaseStatus)
 					@StatusCard("Migrations", page.MigrationStatus, page.MigrationVersion)
 					@StatusCard("Public URL", "Booking links and emails", page.PublicURLStatus)
 					@StatusCard("Secure cookies", "Browser session cookies", page.SecureCookiesStatus)
-					@StatusCard("SMTP", "Booking email delivery", page.SMTPStatus)
+					<div class="card status-card">
+						<p class="eyebrow">SMTP</p>
+						<h2>Booking email delivery</h2>
+						<p class="status-value">{ page.SMTPStatus }</p>
+						<form class="event-config-form" method="post" action="/admin/email/test">
+							<label class="field"><span>Test recipient</span><input type="email" name="to" value={ page.EmailTestRecipient } required/></label>
+							<button class="button secondary-button" type="submit">Send SMTP test</button>
+						</form>
+					</div>
 				</section>
 				if len(page.ProductionWarnings) > 0 {
 					<section class="card status-card status-wide" aria-label="Production warnings">
@@ -232,7 +240,7 @@ templ AdminStatusPageView(page AdminStatusPage) {
 						</dl>
 					</div>
 				</section>
-				<section class="status-grid" aria-label="Operational queues">
+				<section id="email-delivery" class="status-grid" aria-label="Operational queues">
 					<div class="card status-card">
 						<p class="eyebrow">Email queue</p>
 						<h2>Delivery counts</h2>
@@ -285,7 +293,7 @@ templ AdminStatusPageView(page AdminStatusPage) {
 						}
 					</div>
 				</section>
-				<section class="card status-card status-wide">
+				<section id="admin-calendar-sync" class="card status-card status-wide">
 					<p class="eyebrow">Calendar sync</p>
 					<h2>Sources needing attention</h2>
 					<p class="event-description">Calendar sync is manual in beta. Enabled sources should be synced after setup and whenever external calendars change.</p>
@@ -357,7 +365,13 @@ templ OnboardingChecklist(title string, copy string, items []OnboardingChecklist
 						<p>{ item.Detail }</p>
 					</div>
 					if item.URL != "" {
-						<a class="onboarding-status" href={ templ.URL(item.URL) }>{ item.Status }</a>
+						<a class="onboarding-status" href={ templ.URL(item.URL) }>
+							if item.Done {
+								{ item.Status }
+							} else {
+								{ item.Status } - Open action
+							}
+						</a>
 					} else {
 						<span class="onboarding-status">{ item.Status }</span>
 					}

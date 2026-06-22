@@ -66,4 +66,4 @@ Start a local server with representative data, then open the public booking page
 ## Admin Users Page
 
 - Sign in as an admin and open `/admin/users`.
-- Confirm the page shows `Users & workspaces`, `Create login user`, `Create or rename workspace`, and `Membership`.
+- Confirm the page shows `Users & workspaces`, `Create login user`, `Create or rename workspace`, `Membership`, and copy explaining workspace roles are beta access labels that do not enforce different permissions yet.

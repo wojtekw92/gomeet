@@ -65,7 +65,7 @@ SMTP sends use a bounded 30 second timeout and honor request or worker context d
 
 Release checklist:
 
-- Use `docs/RELEASE.md` for release evidence and first-RC tag guidance. Start with a pre-release tag such as `v1.0.0-rc.1`; use the final `v1.0.0` tag only after RC evidence is accepted.
+- Use `docs/RELEASE.md` for release evidence and first-RC tag guidance. Start RC tagging only after full release evidence passes for the exact commit; use the final `v1.0.0` tag only after RC evidence is accepted.
 - Run `go test ./...`.
 - Run the HTTP E2E smoke test: `go test ./internal/e2e -run TestPackage2HTTPSmoke -count=1`.
 - Run syntax checks: `sh -n scripts/docker-smoke.sh` and `node --check scripts/browser-smoke.mjs`.

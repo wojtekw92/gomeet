@@ -179,7 +179,7 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	handler := NewHandler(repo)
 
 	workspaceRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(workspaceRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-22", nil))
+	handler.ServeHTTP(workspaceRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-29", nil))
 	if workspaceRecorder.Code != http.StatusOK {
 		t.Fatalf("workspace status = %d, body %s", workspaceRecorder.Code, workspaceRecorder.Body.String())
 	}
@@ -220,7 +220,7 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	}
 
 	previewRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(previewRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace/preview?date=2026-06-22", nil))
+	handler.ServeHTTP(previewRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace/preview?date=2026-06-29", nil))
 	if previewRecorder.Code != http.StatusOK {
 		t.Fatalf("preview status = %d, body %s", previewRecorder.Code, previewRecorder.Body.String())
 	}
@@ -234,12 +234,12 @@ func TestHandlerServesEmptyWorkspaceOnboarding(t *testing.T) {
 	handler := NewHandler(repo)
 	recorder := httptest.NewRecorder()
 
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-22", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Not ready to share", "Create your first booking link", "Workspace ready to share checklist", "First event created", "Signed-out test booking completed", "Calendar sync", "Paid flow", "Create first event", "Add a calendar source", "Configure SMTP", "Copy the public booking URL", "Run one free or paid test booking", "/app/pages/sales/workspace/events/new"} {
+	for _, want := range []string{"Not ready to share", "Open action", "Create your first booking link", "Workspace ready to share checklist", "First event created", "Signed-out test booking completed", "Calendar sync", "Paid flow", "Create first event", "Add a calendar source", "Configure SMTP", "Copy the public booking URL", "Run one free or paid test booking", "/app/pages/sales/workspace/events/new"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("empty workspace missing %q: %s", want, recorder.Body.String())
 		}
@@ -300,7 +300,7 @@ func TestWorkspaceCalendarSyncUIRendersMultipleSavedSources(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 
-	NewHandler(repo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-22", nil))
+	NewHandler(repo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -337,7 +337,7 @@ func TestWorkspaceCalendarSyncUIWarnsForManualSyncAttention(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 
-	NewHandler(repo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-22", nil))
+	NewHandler(repo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -907,7 +907,7 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	handler := NewPublicBookingHandler(repo, nil)
 	recorder := httptest.NewRecorder()
 
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?view=month&date=2026-06-22", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?view=month&date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -951,7 +951,7 @@ func TestPublicBookingPageUsesDefaultSupportCopyWithoutHostEmail(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 
-	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?date=2026-06-22", nil))
+	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -967,7 +967,7 @@ func TestPublicPaidBookingPageShowsManualPaymentCopy(t *testing.T) {
 	repo := &fakeRepository{events: []booking.EventConfig{paidEventConfig()}}
 	recorder := httptest.NewRecorder()
 
-	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?view=month&date=2026-06-22", nil))
+	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?view=month&date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -981,7 +981,7 @@ func TestPublicPaidBookingPageShowsManualPaymentCopy(t *testing.T) {
 
 func TestBookingNoSlotPartialsSuggestNextStep(t *testing.T) {
 	var dayBody bytes.Buffer
-	if err := BookingSlotsPartial(SlotSelector{Date: "2026-06-22"}).Render(t.Context(), &dayBody); err != nil {
+	if err := BookingSlotsPartial(SlotSelector{Date: "2026-06-29"}).Render(t.Context(), &dayBody); err != nil {
 		t.Fatalf("render day slots: %v", err)
 	}
 	for _, want := range []string{"No open slots on this date", "Try another date", "switch to Week view"} {
@@ -1030,7 +1030,7 @@ func TestPublicBookingFormMissingSelectedTimeRendersBookingPageErrorAndPreserves
 func TestPublicBookingFormInvalidCustomerFieldsRendersBookingPageError(t *testing.T) {
 	repo := &fakeRepository{events: []booking.EventConfig{validEventConfig()}}
 	form := url.Values{}
-	form.Set("start_at", "2026-06-22T09:00:00+02:00")
+	form.Set("start_at", "2026-06-29T09:00:00+02:00")
 	form.Set("customer_email", "ada@example.com")
 	request := httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/book", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -1053,7 +1053,7 @@ func TestPublicBookingFormTakenSlotRendersBookingPageConflictAndPreservesFields(
 		saveErr: fmt.Errorf("booking overlaps existing booking"),
 	}
 	form := url.Values{}
-	form.Set("start_at", "2026-06-22T09:00:00+02:00")
+	form.Set("start_at", "2026-06-29T09:00:00+02:00")
 	form.Set("customer_name", "Ada Lovelace")
 	form.Set("customer_email", "ada@example.com")
 	form.Set("customer_notes", "Keep me posted")
@@ -1091,7 +1091,7 @@ func TestPublicBookingMonthStartsMonday(t *testing.T) {
 	handler := NewPublicBookingHandler(repo, nil)
 	recorder := httptest.NewRecorder()
 
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-month?date=2026-06-22", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-month?date=2026-06-29", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -1109,14 +1109,14 @@ func TestPublicBookingWeekStartsMondayAndUsesCompactSlots(t *testing.T) {
 	handler := NewPublicBookingHandler(repo, nil)
 	recorder := httptest.NewRecorder()
 
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date=2026-06-24", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date=2026-07-01", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
 	body := recorder.Body.String()
-	firstMonday := strings.Index(body, "<h3>Mon <span>22</span></h3>")
-	firstSunday := strings.Index(body, "<h3>Sun <span>28</span></h3>")
+	firstMonday := strings.Index(body, "<h3>Mon <span>29</span></h3>")
+	firstSunday := strings.Index(body, "<h3>Sun <span>5</span></h3>")
 	if firstMonday < 0 || firstSunday < 0 || firstMonday > firstSunday {
 		t.Fatalf("week calendar is not Monday-first: %s", body)
 	}
@@ -1135,7 +1135,7 @@ func TestPublicBookingCalendarPartials(t *testing.T) {
 	handler := NewPublicBookingHandler(repo, nil)
 
 	month := httptest.NewRecorder()
-	handler.ServeHTTP(month, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-month?date=2026-06-22", nil))
+	handler.ServeHTTP(month, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-month?date=2026-06-29", nil))
 	if month.Code != http.StatusOK {
 		t.Fatalf("month status = %d, body %s", month.Code, month.Body.String())
 	}
@@ -1144,7 +1144,7 @@ func TestPublicBookingCalendarPartials(t *testing.T) {
 	}
 
 	week := httptest.NewRecorder()
-	handler.ServeHTTP(week, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date=2026-06-22", nil))
+	handler.ServeHTTP(week, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date=2026-06-29", nil))
 	if week.Code != http.StatusOK {
 		t.Fatalf("week status = %d, body %s", week.Code, week.Body.String())
 	}

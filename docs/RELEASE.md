@@ -17,6 +17,7 @@ git push origin v1.0.0-rc.1
 
 Guidance:
 
+- Start RC tagging only after full release evidence passes for the exact commit being tagged.
 - Use `v1.0.0-rc.1` for the first public release candidate unless the project chooses a different initial version before tagging.
 - Use `v1.0.0-rc.2`, `v1.0.0-rc.3`, and so on for fixes after RC review.
 - Use `v1.0.0` only after release evidence is complete and the RC has no known release-blocking issues.

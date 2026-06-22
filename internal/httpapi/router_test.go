@@ -311,6 +311,48 @@ func TestAdminEmailTestSendsAndRecordsSuccess(t *testing.T) {
 	}
 }
 
+func TestAdminStatusRendersEmailTestForm(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	req := httptest.NewRequest(http.MethodGet, "/admin/status", nil)
+	addAdminSession(req, repo)
+	recorder := httptest.NewRecorder()
+
+	NewRouter(repo, "secret").ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{`method="post" action="/admin/email/test"`, `name="to"`, `value="admin@example.com"`, "Send SMTP test"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q: %s", want, body)
+		}
+	}
+}
+
+func TestAdminEmailTestAcceptsFormPost(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	notifier := email.NewNotifier(email.NoopSender{}, repo)
+	form := url.Values{}
+	form.Set("to", "ada@example.com")
+	req := httptest.NewRequest(http.MethodPost, "/admin/email/test", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	addAdminSession(req, repo)
+	recorder := httptest.NewRecorder()
+
+	NewRouterWithEmail(repo, &notifier, "secret").ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusSeeOther, recorder.Body.String())
+	}
+	if location := recorder.Header().Get("Location"); location != "/admin/status" {
+		t.Fatalf("Location = %q, want /admin/status", location)
+	}
+	if len(repo.emailSent) != 1 || repo.emailSent[0].kind != email.DeliveryTest || repo.emailSent[0].recipient != "ada@example.com" {
+		t.Fatalf("email sent = %#v, want test delivery", repo.emailSent)
+	}
+}
+
 func TestAdminEmailTestReturnsFailure(t *testing.T) {
 	repo := &recordingBookingRepository{}
 	notifier := email.NewNotifier(failingSender{}, repo)
