@@ -1,5 +1,7 @@
 # MVP Smoke/E2E Checklist
 
+Legacy note: this checklist is retained as historical MVP coverage and is not the current release-candidate gate. For current operator and release validation, use `docs/RELEASE.md`, `docs/BROWSER_SMOKE.md`, and `docs/OPERATOR_GUIDE.md`.
+
 Repeatable local smoke test for the MVP. It avoids browser automation and new dependencies; use a browser for UI flows and `curl`/SQLite CLI commands where checks are faster.
 
 ## Setup

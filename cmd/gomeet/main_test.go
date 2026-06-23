@@ -205,6 +205,20 @@ func TestConfigFromEnvRejectsNonHTTPPublicURL(t *testing.T) {
 	}
 }
 
+func TestConfigFromEnvRejectsHTTPSPublicURLWithDisabledSecureCookies(t *testing.T) {
+	t.Setenv("GOMEET_PUBLIC_URL", "https://meet.example.com")
+	t.Setenv("GOMEET_SECURE_COOKIES", "false")
+	clearSMTPEnv(t)
+
+	_, err := configFromEnv()
+	if err == nil {
+		t.Fatalf("got nil error, want secure cookies error")
+	}
+	if !strings.Contains(err.Error(), "GOMEET_SECURE_COOKIES") || !strings.Contains(err.Error(), "GOMEET_PUBLIC_URL") {
+		t.Fatalf("error = %q, want secure cookies/public URL error", err.Error())
+	}
+}
+
 func TestConfigFromEnvParsesSMTPConfig(t *testing.T) {
 	t.Setenv("GOMEET_ADDR", "")
 	t.Setenv("GOMEET_DB_PATH", "")

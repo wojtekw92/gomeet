@@ -3582,14 +3582,14 @@ func PublicBookingPage(page BookingPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 348, "</p><p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 348, "</p><p>Your booking details are shared with the host/operator for scheduling and notifications.</p><p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var207 string
 		templ_7745c5c3_Var207, templ_7745c5c3_Err = templ.JoinStringErrs(page.NextCopy)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 875, Col: 25}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 876, Col: 25}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var207))
 		if templ_7745c5c3_Err != nil {
@@ -3602,7 +3602,7 @@ func PublicBookingPage(page BookingPage) templ.Component {
 		var templ_7745c5c3_Var208 string
 		templ_7745c5c3_Var208, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContactCopy)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 876, Col: 28}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 877, Col: 28}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var208))
 		if templ_7745c5c3_Err != nil {
@@ -3620,7 +3620,7 @@ func PublicBookingPage(page BookingPage) templ.Component {
 			var templ_7745c5c3_Var209 string
 			templ_7745c5c3_Var209, templ_7745c5c3_Err = templ.JoinStringErrs(page.Price)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 879, Col: 61}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 880, Col: 61}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var209))
 			if templ_7745c5c3_Err != nil {
@@ -3689,7 +3689,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var212 string
 		templ_7745c5c3_Var212, templ_7745c5c3_Err = templ.JoinStringErrs(bookingFlowData(calendar))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 902, Col: 167}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 903, Col: 167}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var212))
 		if templ_7745c5c3_Err != nil {
@@ -3707,7 +3707,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var213 string
 			templ_7745c5c3_Var213, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.Title)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 908, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 909, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var213))
 			if templ_7745c5c3_Err != nil {
@@ -3725,7 +3725,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var214 string
 			templ_7745c5c3_Var214, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.Title)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 910, Col: 32}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 911, Col: 32}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var214))
 			if templ_7745c5c3_Err != nil {
@@ -3752,7 +3752,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var216 string
 		templ_7745c5c3_Var216, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.MonthURL + "?view=month&date=" + calendar.Day.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 914, Col: 207}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 915, Col: 207}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var216))
 		if templ_7745c5c3_Err != nil {
@@ -3765,7 +3765,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var217 string
 		templ_7745c5c3_Var217, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.MonthURL + "?view=month&date=" + calendar.Day.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 914, Col: 278}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 915, Col: 278}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var217))
 		if templ_7745c5c3_Err != nil {
@@ -3778,7 +3778,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var218 string
 		templ_7745c5c3_Var218, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.PageURL + "?view=month&date=" + calendar.Day.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 914, Col: 419}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 915, Col: 419}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var218))
 		if templ_7745c5c3_Err != nil {
@@ -3800,7 +3800,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var220 string
 		templ_7745c5c3_Var220, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.WeekURL + "?view=week&date=" + calendar.Day.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 915, Col: 204}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 916, Col: 204}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var220))
 		if templ_7745c5c3_Err != nil {
@@ -3813,7 +3813,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var221 string
 		templ_7745c5c3_Var221, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.WeekURL + "?view=week&date=" + calendar.Day.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 915, Col: 273}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 916, Col: 273}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var221))
 		if templ_7745c5c3_Err != nil {
@@ -3826,7 +3826,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var222 string
 		templ_7745c5c3_Var222, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.PageURL + "?view=week&date=" + calendar.Day.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 915, Col: 413}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 916, Col: 413}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var222))
 		if templ_7745c5c3_Err != nil {
@@ -3853,7 +3853,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var224 string
 			templ_7745c5c3_Var224, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.PreviousPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 920, Col: 144}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 921, Col: 144}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var224))
 			if templ_7745c5c3_Err != nil {
@@ -3866,7 +3866,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var225 string
 			templ_7745c5c3_Var225, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.PreviousPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 920, Col: 185}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 921, Col: 185}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var225))
 			if templ_7745c5c3_Err != nil {
@@ -3879,7 +3879,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var226 string
 			templ_7745c5c3_Var226, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.PreviousURL)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 920, Col: 293}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 921, Col: 293}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var226))
 			if templ_7745c5c3_Err != nil {
@@ -3901,7 +3901,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var228 string
 			templ_7745c5c3_Var228, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.NextPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 921, Col: 136}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 922, Col: 136}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var228))
 			if templ_7745c5c3_Err != nil {
@@ -3914,7 +3914,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var229 string
 			templ_7745c5c3_Var229, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.NextPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 921, Col: 173}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 922, Col: 173}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var229))
 			if templ_7745c5c3_Err != nil {
@@ -3927,7 +3927,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var230 string
 			templ_7745c5c3_Var230, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Week.NextURL)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 921, Col: 277}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 922, Col: 277}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var230))
 			if templ_7745c5c3_Err != nil {
@@ -3954,7 +3954,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var232 string
 			templ_7745c5c3_Var232, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.PreviousPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 923, Col: 146}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 924, Col: 146}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var232))
 			if templ_7745c5c3_Err != nil {
@@ -3967,7 +3967,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var233 string
 			templ_7745c5c3_Var233, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.PreviousPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 923, Col: 188}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 924, Col: 188}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var233))
 			if templ_7745c5c3_Err != nil {
@@ -3980,7 +3980,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var234 string
 			templ_7745c5c3_Var234, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.PreviousURL)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 923, Col: 297}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 924, Col: 297}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var234))
 			if templ_7745c5c3_Err != nil {
@@ -4002,7 +4002,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var236 string
 			templ_7745c5c3_Var236, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.NextPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 924, Col: 138}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 925, Col: 138}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var236))
 			if templ_7745c5c3_Err != nil {
@@ -4015,7 +4015,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var237 string
 			templ_7745c5c3_Var237, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.NextPartial)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 924, Col: 176}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 925, Col: 176}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var237))
 			if templ_7745c5c3_Err != nil {
@@ -4028,7 +4028,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var238 string
 			templ_7745c5c3_Var238, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Month.NextURL)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 924, Col: 281}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 925, Col: 281}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var238))
 			if templ_7745c5c3_Err != nil {
@@ -4081,7 +4081,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var239 string
 			templ_7745c5c3_Var239, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Error)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 945, Col: 56}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 946, Col: 56}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var239))
 			if templ_7745c5c3_Err != nil {
@@ -4099,7 +4099,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var240 string
 		templ_7745c5c3_Var240, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.EventName)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 949, Col: 28}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 950, Col: 28}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var240))
 		if templ_7745c5c3_Err != nil {
@@ -4112,7 +4112,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var241 string
 		templ_7745c5c3_Var241, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Duration)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 953, Col: 55}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 954, Col: 55}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var241))
 		if templ_7745c5c3_Err != nil {
@@ -4125,7 +4125,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var242 string
 		templ_7745c5c3_Var242, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.Timezone)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 954, Col: 51}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 955, Col: 51}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var242))
 		if templ_7745c5c3_Err != nil {
@@ -4154,7 +4154,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var243 string
 			templ_7745c5c3_Var243, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.PaymentInstructions)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 964, Col: 40}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 965, Col: 40}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var243))
 			if templ_7745c5c3_Err != nil {
@@ -4172,7 +4172,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var244 string
 		templ_7745c5c3_Var244, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.CustomerName)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 971, Col: 82}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 972, Col: 82}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var244))
 		if templ_7745c5c3_Err != nil {
@@ -4185,7 +4185,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var245 string
 		templ_7745c5c3_Var245, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.CustomerEmail)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 975, Col: 98}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 976, Col: 98}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var245))
 		if templ_7745c5c3_Err != nil {
@@ -4198,7 +4198,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var246 string
 		templ_7745c5c3_Var246, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.CustomerPhone)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 979, Col: 83}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 980, Col: 83}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var246))
 		if templ_7745c5c3_Err != nil {
@@ -4211,7 +4211,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var247 string
 		templ_7745c5c3_Var247, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.InviteeQuestion)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 982, Col: 37}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 983, Col: 37}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var247))
 		if templ_7745c5c3_Err != nil {
@@ -4224,7 +4224,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 		var templ_7745c5c3_Var248 string
 		templ_7745c5c3_Var248, templ_7745c5c3_Err = templ.JoinStringErrs(calendar.CustomerNotes)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 983, Col: 70}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 984, Col: 70}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var248))
 		if templ_7745c5c3_Err != nil {
@@ -4242,7 +4242,7 @@ func BookingCalendarPartial(calendar BookingCalendar) templ.Component {
 			var templ_7745c5c3_Var249 string
 			templ_7745c5c3_Var249, templ_7745c5c3_Err = templ.JoinStringErrs(email)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 989, Col: 59}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 990, Col: 59}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var249))
 			if templ_7745c5c3_Err != nil {
@@ -4337,7 +4337,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var254 string
 				templ_7745c5c3_Var254, templ_7745c5c3_Err = templ.JoinStringErrs(day.PartialURL)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1011, Col: 120}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1012, Col: 120}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var254))
 				if templ_7745c5c3_Err != nil {
@@ -4350,7 +4350,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var255 string
 				templ_7745c5c3_Var255, templ_7745c5c3_Err = templ.JoinStringErrs(day.PartialURL)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1011, Col: 146}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1012, Col: 146}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var255))
 				if templ_7745c5c3_Err != nil {
@@ -4363,7 +4363,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var256 string
 				templ_7745c5c3_Var256, templ_7745c5c3_Err = templ.JoinStringErrs(day.URL)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1011, Col: 236}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1012, Col: 236}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var256))
 				if templ_7745c5c3_Err != nil {
@@ -4376,7 +4376,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var257 string
 				templ_7745c5c3_Var257, templ_7745c5c3_Err = templ.JoinStringErrs(day.Weekday)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1012, Col: 24}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1013, Col: 24}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var257))
 				if templ_7745c5c3_Err != nil {
@@ -4389,7 +4389,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var258 string
 				templ_7745c5c3_Var258, templ_7745c5c3_Err = templ.JoinStringErrs(day.DayNumber)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1013, Col: 28}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1014, Col: 28}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var258))
 				if templ_7745c5c3_Err != nil {
@@ -4425,7 +4425,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var261 string
 				templ_7745c5c3_Var261, templ_7745c5c3_Err = templ.JoinStringErrs(day.Weekday)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1017, Col: 24}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1018, Col: 24}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var261))
 				if templ_7745c5c3_Err != nil {
@@ -4438,7 +4438,7 @@ func BookingMonthPartial(month MonthCalendar) templ.Component {
 				var templ_7745c5c3_Var262 string
 				templ_7745c5c3_Var262, templ_7745c5c3_Err = templ.JoinStringErrs(day.DayNumber)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1018, Col: 28}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1019, Col: 28}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var262))
 				if templ_7745c5c3_Err != nil {
@@ -4491,7 +4491,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 			var templ_7745c5c3_Var264 string
 			templ_7745c5c3_Var264, templ_7745c5c3_Err = templ.JoinStringErrs(day.Weekday)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1029, Col: 21}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1030, Col: 21}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var264))
 			if templ_7745c5c3_Err != nil {
@@ -4504,7 +4504,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 			var templ_7745c5c3_Var265 string
 			templ_7745c5c3_Var265, templ_7745c5c3_Err = templ.JoinStringErrs(day.DayNumber)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1029, Col: 45}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1030, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var265))
 			if templ_7745c5c3_Err != nil {
@@ -4522,7 +4522,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 				var templ_7745c5c3_Var266 string
 				templ_7745c5c3_Var266, templ_7745c5c3_Err = templ.JoinStringErrs(day.Error)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1031, Col: 33}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1032, Col: 33}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var266))
 				if templ_7745c5c3_Err != nil {
@@ -4550,7 +4550,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 					var templ_7745c5c3_Var267 string
 					templ_7745c5c3_Var267, templ_7745c5c3_Err = templ.JoinStringErrs(slot.StartAt)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1038, Col: 64}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1039, Col: 64}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var267))
 					if templ_7745c5c3_Err != nil {
@@ -4563,7 +4563,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 					var templ_7745c5c3_Var268 string
 					templ_7745c5c3_Var268, templ_7745c5c3_Err = templ.JoinStringErrs(day.Date)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1038, Col: 101}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1039, Col: 101}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var268))
 					if templ_7745c5c3_Err != nil {
@@ -4576,7 +4576,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 					var templ_7745c5c3_Var269 string
 					templ_7745c5c3_Var269, templ_7745c5c3_Err = templ.JoinStringErrs(slot.Label + "-" + slot.EndLabel)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1038, Col: 153}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1039, Col: 153}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var269))
 					if templ_7745c5c3_Err != nil {
@@ -4589,7 +4589,7 @@ func BookingWeekPartial(week WeekCalendar) templ.Component {
 					var templ_7745c5c3_Var270 string
 					templ_7745c5c3_Var270, templ_7745c5c3_Err = templ.JoinStringErrs(slot.Label)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1039, Col: 26}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1040, Col: 26}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var270))
 					if templ_7745c5c3_Err != nil {
@@ -4646,7 +4646,7 @@ func BookingSlotsPartial(selector SlotSelector) templ.Component {
 		var templ_7745c5c3_Var272 string
 		templ_7745c5c3_Var272, templ_7745c5c3_Err = templ.JoinStringErrs(selector.Date)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1054, Col: 23}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1055, Col: 23}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var272))
 		if templ_7745c5c3_Err != nil {
@@ -4664,7 +4664,7 @@ func BookingSlotsPartial(selector SlotSelector) templ.Component {
 			var templ_7745c5c3_Var273 string
 			templ_7745c5c3_Var273, templ_7745c5c3_Err = templ.JoinStringErrs(selector.Error)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1058, Col: 36}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1059, Col: 36}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var273))
 			if templ_7745c5c3_Err != nil {
@@ -4692,7 +4692,7 @@ func BookingSlotsPartial(selector SlotSelector) templ.Component {
 				var templ_7745c5c3_Var274 string
 				templ_7745c5c3_Var274, templ_7745c5c3_Err = templ.JoinStringErrs(slot.StartAt)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1065, Col: 62}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1066, Col: 62}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var274))
 				if templ_7745c5c3_Err != nil {
@@ -4705,7 +4705,7 @@ func BookingSlotsPartial(selector SlotSelector) templ.Component {
 				var templ_7745c5c3_Var275 string
 				templ_7745c5c3_Var275, templ_7745c5c3_Err = templ.JoinStringErrs(selector.Date)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1065, Col: 104}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1066, Col: 104}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var275))
 				if templ_7745c5c3_Err != nil {
@@ -4718,7 +4718,7 @@ func BookingSlotsPartial(selector SlotSelector) templ.Component {
 				var templ_7745c5c3_Var276 string
 				templ_7745c5c3_Var276, templ_7745c5c3_Err = templ.JoinStringErrs(slot.Label + "-" + slot.EndLabel)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1065, Col: 156}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1066, Col: 156}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var276))
 				if templ_7745c5c3_Err != nil {
@@ -4731,7 +4731,7 @@ func BookingSlotsPartial(selector SlotSelector) templ.Component {
 				var templ_7745c5c3_Var277 string
 				templ_7745c5c3_Var277, templ_7745c5c3_Err = templ.JoinStringErrs(slot.Label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1066, Col: 42}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1067, Col: 42}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var277))
 				if templ_7745c5c3_Err != nil {
@@ -4791,7 +4791,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 		var templ_7745c5c3_Var279 string
 		templ_7745c5c3_Var279, templ_7745c5c3_Err = templ.JoinStringErrs(success.StatusLabel)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1082, Col: 53}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1083, Col: 53}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var279))
 		if templ_7745c5c3_Err != nil {
@@ -4809,7 +4809,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var280 string
 			templ_7745c5c3_Var280, templ_7745c5c3_Err = templ.JoinStringErrs(success.CustomerName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1085, Col: 49}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1086, Col: 49}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var280))
 			if templ_7745c5c3_Err != nil {
@@ -4822,7 +4822,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var281 string
 			templ_7745c5c3_Var281, templ_7745c5c3_Err = templ.JoinStringErrs(success.Start)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1085, Col: 89}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1086, Col: 89}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var281))
 			if templ_7745c5c3_Err != nil {
@@ -4835,7 +4835,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var282 string
 			templ_7745c5c3_Var282, templ_7745c5c3_Err = templ.JoinStringErrs(success.End)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1085, Col: 105}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1086, Col: 105}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var282))
 			if templ_7745c5c3_Err != nil {
@@ -4853,7 +4853,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var283 string
 			templ_7745c5c3_Var283, templ_7745c5c3_Err = templ.JoinStringErrs(success.CustomerName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1088, Col: 49}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1089, Col: 49}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var283))
 			if templ_7745c5c3_Err != nil {
@@ -4866,7 +4866,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var284 string
 			templ_7745c5c3_Var284, templ_7745c5c3_Err = templ.JoinStringErrs(success.Start)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1088, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1089, Col: 83}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var284))
 			if templ_7745c5c3_Err != nil {
@@ -4879,7 +4879,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var285 string
 			templ_7745c5c3_Var285, templ_7745c5c3_Err = templ.JoinStringErrs(success.End)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1088, Col: 99}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1089, Col: 99}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var285))
 			if templ_7745c5c3_Err != nil {
@@ -4898,7 +4898,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var286 string
 				templ_7745c5c3_Var286, templ_7745c5c3_Err = templ.JoinStringErrs(success.CustomerName)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1092, Col: 50}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1093, Col: 50}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var286))
 				if templ_7745c5c3_Err != nil {
@@ -4911,7 +4911,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var287 string
 				templ_7745c5c3_Var287, templ_7745c5c3_Err = templ.JoinStringErrs(success.Start)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1092, Col: 104}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1093, Col: 104}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var287))
 				if templ_7745c5c3_Err != nil {
@@ -4924,7 +4924,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var288 string
 				templ_7745c5c3_Var288, templ_7745c5c3_Err = templ.JoinStringErrs(success.End)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1092, Col: 120}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1093, Col: 120}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var288))
 				if templ_7745c5c3_Err != nil {
@@ -4942,7 +4942,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var289 string
 				templ_7745c5c3_Var289, templ_7745c5c3_Err = templ.JoinStringErrs(success.CustomerName)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1095, Col: 50}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1096, Col: 50}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var289))
 				if templ_7745c5c3_Err != nil {
@@ -4955,7 +4955,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var290 string
 				templ_7745c5c3_Var290, templ_7745c5c3_Err = templ.JoinStringErrs(success.Start)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1095, Col: 104}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1096, Col: 104}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var290))
 				if templ_7745c5c3_Err != nil {
@@ -4968,7 +4968,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var291 string
 				templ_7745c5c3_Var291, templ_7745c5c3_Err = templ.JoinStringErrs(success.End)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1095, Col: 120}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1096, Col: 120}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var291))
 				if templ_7745c5c3_Err != nil {
@@ -4987,7 +4987,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 		var templ_7745c5c3_Var292 string
 		templ_7745c5c3_Var292, templ_7745c5c3_Err = templ.JoinStringErrs(success.ContextCopy)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1098, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1099, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var292))
 		if templ_7745c5c3_Err != nil {
@@ -5005,7 +5005,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var293 string
 			templ_7745c5c3_Var293, templ_7745c5c3_Err = templ.JoinStringErrs(success.Timezone)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1100, Col: 69}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1101, Col: 69}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var293))
 			if templ_7745c5c3_Err != nil {
@@ -5024,7 +5024,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var294 string
 			templ_7745c5c3_Var294, templ_7745c5c3_Err = templ.JoinStringErrs(success.PaymentStatusLabel)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1103, Col: 72}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1104, Col: 72}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var294))
 			if templ_7745c5c3_Err != nil {
@@ -5042,7 +5042,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var295 string
 				templ_7745c5c3_Var295, templ_7745c5c3_Err = templ.JoinStringErrs(success.PaymentExpiry)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1110, Col: 83}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1111, Col: 83}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var295))
 				if templ_7745c5c3_Err != nil {
@@ -5065,7 +5065,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 				var templ_7745c5c3_Var296 string
 				templ_7745c5c3_Var296, templ_7745c5c3_Err = templ.JoinStringErrs(success.PaymentInstructions)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1115, Col: 40}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1116, Col: 40}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var296))
 				if templ_7745c5c3_Err != nil {
@@ -5084,7 +5084,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var297 string
 			templ_7745c5c3_Var297, templ_7745c5c3_Err = templ.JoinStringErrs(success.PaymentStatusLabel)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1119, Col: 72}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1120, Col: 72}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var297))
 			if templ_7745c5c3_Err != nil {
@@ -5102,7 +5102,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 			var templ_7745c5c3_Var298 string
 			templ_7745c5c3_Var298, templ_7745c5c3_Err = templ.JoinStringErrs(success.PaymentStatusLabel)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1121, Col: 72}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1122, Col: 72}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var298))
 			if templ_7745c5c3_Err != nil {
@@ -5125,7 +5125,7 @@ func BookingSuccessPage(success BookingSuccess) templ.Component {
 		var templ_7745c5c3_Var299 string
 		templ_7745c5c3_Var299, templ_7745c5c3_Err = templ.JoinStringErrs(success.ContactCopy)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1125, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1126, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var299))
 		if templ_7745c5c3_Err != nil {
@@ -5228,7 +5228,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var304 string
 			templ_7745c5c3_Var304, templ_7745c5c3_Err = templ.JoinStringErrs(page.CustomerName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1152, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1153, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var304))
 			if templ_7745c5c3_Err != nil {
@@ -5241,7 +5241,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var305 string
 			templ_7745c5c3_Var305, templ_7745c5c3_Err = templ.JoinStringErrs(page.Start)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1152, Col: 79}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1153, Col: 79}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var305))
 			if templ_7745c5c3_Err != nil {
@@ -5254,7 +5254,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var306 string
 			templ_7745c5c3_Var306, templ_7745c5c3_Err = templ.JoinStringErrs(page.End)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1152, Col: 92}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1153, Col: 92}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var306))
 			if templ_7745c5c3_Err != nil {
@@ -5267,7 +5267,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var307 string
 			templ_7745c5c3_Var307, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContextCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1153, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1154, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var307))
 			if templ_7745c5c3_Err != nil {
@@ -5285,7 +5285,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var308 string
 				templ_7745c5c3_Var308, templ_7745c5c3_Err = templ.JoinStringErrs(page.Timezone)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1155, Col: 67}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1156, Col: 67}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var308))
 				if templ_7745c5c3_Err != nil {
@@ -5303,7 +5303,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var309 string
 			templ_7745c5c3_Var309, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContactCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1157, Col: 92}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1158, Col: 92}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var309))
 			if templ_7745c5c3_Err != nil {
@@ -5341,7 +5341,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var311 string
 				templ_7745c5c3_Var311, templ_7745c5c3_Err = templ.JoinStringErrs(page.CustomerName)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1165, Col: 47}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1166, Col: 47}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var311))
 				if templ_7745c5c3_Err != nil {
@@ -5354,7 +5354,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var312 string
 				templ_7745c5c3_Var312, templ_7745c5c3_Err = templ.JoinStringErrs(page.Start)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1165, Col: 84}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1166, Col: 84}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var312))
 				if templ_7745c5c3_Err != nil {
@@ -5367,7 +5367,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var313 string
 				templ_7745c5c3_Var313, templ_7745c5c3_Err = templ.JoinStringErrs(page.End)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1165, Col: 97}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1166, Col: 97}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var313))
 				if templ_7745c5c3_Err != nil {
@@ -5385,7 +5385,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var314 string
 				templ_7745c5c3_Var314, templ_7745c5c3_Err = templ.JoinStringErrs(page.CustomerName)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1168, Col: 47}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1169, Col: 47}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var314))
 				if templ_7745c5c3_Err != nil {
@@ -5398,7 +5398,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var315 string
 				templ_7745c5c3_Var315, templ_7745c5c3_Err = templ.JoinStringErrs(page.Start)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1168, Col: 78}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1169, Col: 78}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var315))
 				if templ_7745c5c3_Err != nil {
@@ -5411,7 +5411,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var316 string
 				templ_7745c5c3_Var316, templ_7745c5c3_Err = templ.JoinStringErrs(page.End)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1168, Col: 91}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1169, Col: 91}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var316))
 				if templ_7745c5c3_Err != nil {
@@ -5429,7 +5429,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var317 string
 				templ_7745c5c3_Var317, templ_7745c5c3_Err = templ.JoinStringErrs(page.CustomerName)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1171, Col: 47}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1172, Col: 47}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var317))
 				if templ_7745c5c3_Err != nil {
@@ -5442,7 +5442,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var318 string
 				templ_7745c5c3_Var318, templ_7745c5c3_Err = templ.JoinStringErrs(page.Start)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1171, Col: 93}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1172, Col: 93}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var318))
 				if templ_7745c5c3_Err != nil {
@@ -5455,7 +5455,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var319 string
 				templ_7745c5c3_Var319, templ_7745c5c3_Err = templ.JoinStringErrs(page.End)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1171, Col: 106}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1172, Col: 106}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var319))
 				if templ_7745c5c3_Err != nil {
@@ -5473,7 +5473,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var320 string
 			templ_7745c5c3_Var320, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContextCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1173, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1174, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var320))
 			if templ_7745c5c3_Err != nil {
@@ -5491,7 +5491,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var321 string
 				templ_7745c5c3_Var321, templ_7745c5c3_Err = templ.JoinStringErrs(page.Timezone)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1175, Col: 67}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1176, Col: 67}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var321))
 				if templ_7745c5c3_Err != nil {
@@ -5514,7 +5514,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var322 string
 				templ_7745c5c3_Var322, templ_7745c5c3_Err = templ.JoinStringErrs(page.StatusLabel)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1178, Col: 55}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1179, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var322))
 				if templ_7745c5c3_Err != nil {
@@ -5527,7 +5527,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var323 string
 				templ_7745c5c3_Var323, templ_7745c5c3_Err = templ.JoinStringErrs(page.PaymentStatusLabel)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1178, Col: 94}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1179, Col: 94}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var323))
 				if templ_7745c5c3_Err != nil {
@@ -5555,7 +5555,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 					var templ_7745c5c3_Var324 string
 					templ_7745c5c3_Var324, templ_7745c5c3_Err = templ.JoinStringErrs(page.PaymentExpiry)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1187, Col: 68}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1188, Col: 68}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var324))
 					if templ_7745c5c3_Err != nil {
@@ -5574,7 +5574,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var325 string
 				templ_7745c5c3_Var325, templ_7745c5c3_Err = templ.JoinStringErrs(page.StatusLabel)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1190, Col: 55}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1191, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var325))
 				if templ_7745c5c3_Err != nil {
@@ -5592,7 +5592,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var326 string
 			templ_7745c5c3_Var326, templ_7745c5c3_Err = templ.JoinStringErrs(page.PolicyCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1192, Col: 45}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1193, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var326))
 			if templ_7745c5c3_Err != nil {
@@ -5605,7 +5605,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 			var templ_7745c5c3_Var327 string
 			templ_7745c5c3_Var327, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContactCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1192, Col: 66}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1193, Col: 66}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var327))
 			if templ_7745c5c3_Err != nil {
@@ -5632,7 +5632,7 @@ func BookingCancelPageView(page BookingCancelPage) templ.Component {
 				var templ_7745c5c3_Var329 string
 				templ_7745c5c3_Var329, templ_7745c5c3_Err = templ.JoinStringErrs(page.PaymentReference)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1197, Col: 148}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1198, Col: 148}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var329))
 				if templ_7745c5c3_Err != nil {
@@ -5746,7 +5746,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var334 string
 			templ_7745c5c3_Var334, templ_7745c5c3_Err = templ.JoinStringErrs(page.CustomerName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1235, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1236, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var334))
 			if templ_7745c5c3_Err != nil {
@@ -5759,7 +5759,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var335 string
 			templ_7745c5c3_Var335, templ_7745c5c3_Err = templ.JoinStringErrs(page.CurrentStart)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1235, Col: 86}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1236, Col: 86}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var335))
 			if templ_7745c5c3_Err != nil {
@@ -5772,7 +5772,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var336 string
 			templ_7745c5c3_Var336, templ_7745c5c3_Err = templ.JoinStringErrs(page.CurrentEnd)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1235, Col: 106}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1236, Col: 106}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var336))
 			if templ_7745c5c3_Err != nil {
@@ -5785,7 +5785,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var337 string
 			templ_7745c5c3_Var337, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContextCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1236, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1237, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var337))
 			if templ_7745c5c3_Err != nil {
@@ -5803,7 +5803,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 				var templ_7745c5c3_Var338 string
 				templ_7745c5c3_Var338, templ_7745c5c3_Err = templ.JoinStringErrs(page.Timezone)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1238, Col: 67}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1239, Col: 67}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var338))
 				if templ_7745c5c3_Err != nil {
@@ -5821,7 +5821,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var339 string
 			templ_7745c5c3_Var339, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContactCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1240, Col: 110}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1241, Col: 110}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var339))
 			if templ_7745c5c3_Err != nil {
@@ -5839,7 +5839,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var340 string
 			templ_7745c5c3_Var340, templ_7745c5c3_Err = templ.JoinStringErrs(page.CustomerName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1244, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1245, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var340))
 			if templ_7745c5c3_Err != nil {
@@ -5852,7 +5852,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var341 string
 			templ_7745c5c3_Var341, templ_7745c5c3_Err = templ.JoinStringErrs(page.CurrentStart)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1244, Col: 93}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1245, Col: 93}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var341))
 			if templ_7745c5c3_Err != nil {
@@ -5865,7 +5865,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var342 string
 			templ_7745c5c3_Var342, templ_7745c5c3_Err = templ.JoinStringErrs(page.CurrentEnd)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1244, Col: 113}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1245, Col: 113}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var342))
 			if templ_7745c5c3_Err != nil {
@@ -5878,7 +5878,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var343 string
 			templ_7745c5c3_Var343, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContextCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1245, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1246, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var343))
 			if templ_7745c5c3_Err != nil {
@@ -5896,7 +5896,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 				var templ_7745c5c3_Var344 string
 				templ_7745c5c3_Var344, templ_7745c5c3_Err = templ.JoinStringErrs(page.Timezone)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1247, Col: 67}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1248, Col: 67}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var344))
 				if templ_7745c5c3_Err != nil {
@@ -5914,7 +5914,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var345 string
 			templ_7745c5c3_Var345, templ_7745c5c3_Err = templ.JoinStringErrs(page.ContactCopy)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1249, Col: 148}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1250, Col: 148}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var345))
 			if templ_7745c5c3_Err != nil {
@@ -5936,7 +5936,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var347 string
 			templ_7745c5c3_Var347, templ_7745c5c3_Err = templ.JoinStringErrs(page.Token)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1251, Col: 59}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1252, Col: 59}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var347))
 			if templ_7745c5c3_Err != nil {
@@ -5949,7 +5949,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 			var templ_7745c5c3_Var348 string
 			templ_7745c5c3_Var348, templ_7745c5c3_Err = templ.JoinStringErrs(page.Date)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1254, Col: 56}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1255, Col: 56}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var348))
 			if templ_7745c5c3_Err != nil {
@@ -5967,7 +5967,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 				var templ_7745c5c3_Var349 string
 				templ_7745c5c3_Var349, templ_7745c5c3_Err = templ.JoinStringErrs(page.Error)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1259, Col: 36}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1260, Col: 36}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var349))
 				if templ_7745c5c3_Err != nil {
@@ -6004,7 +6004,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 					var templ_7745c5c3_Var351 string
 					templ_7745c5c3_Var351, templ_7745c5c3_Err = templ.JoinStringErrs(slot.StartAt)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1267, Col: 67}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1268, Col: 67}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var351))
 					if templ_7745c5c3_Err != nil {
@@ -6017,7 +6017,7 @@ func BookingReschedulePageView(page BookingReschedulePage) templ.Component {
 					var templ_7745c5c3_Var352 string
 					templ_7745c5c3_Var352, templ_7745c5c3_Err = templ.JoinStringErrs(slot.Label)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1268, Col: 47}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1269, Col: 47}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var352))
 					if templ_7745c5c3_Err != nil {
@@ -6093,7 +6093,7 @@ func PublicErrorPageView(page PublicErrorPage) templ.Component {
 		var templ_7745c5c3_Var355 string
 		templ_7745c5c3_Var355, templ_7745c5c3_Err = templ.JoinStringErrs(page.Title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1296, Col: 21}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1297, Col: 21}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var355))
 		if templ_7745c5c3_Err != nil {
@@ -6106,7 +6106,7 @@ func PublicErrorPageView(page PublicErrorPage) templ.Component {
 		var templ_7745c5c3_Var356 string
 		templ_7745c5c3_Var356, templ_7745c5c3_Err = templ.JoinStringErrs(page.Message)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1297, Col: 40}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/webui/views.templ`, Line: 1298, Col: 40}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var356))
 		if templ_7745c5c3_Err != nil {

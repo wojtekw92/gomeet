@@ -374,6 +374,9 @@ func configFromEnv() (config, error) {
 		EmailDeliveryStaleTimeout:        emailDeliveryStaleTimeout,
 		CalendarFreshnessThreshold:       calendarFreshnessThreshold,
 	}
+	if strings.HasPrefix(config.PublicURL, "https://") && !config.SecureCookies {
+		return config, fmt.Errorf("GOMEET_SECURE_COOKIES must be true when GOMEET_PUBLIC_URL uses https")
+	}
 
 	smtpValues := map[string]string{
 		"GOMEET_SMTP_HOST":     os.Getenv("GOMEET_SMTP_HOST"),
