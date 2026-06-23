@@ -691,7 +691,7 @@ func AdminStatusPageView(page AdminStatusPage) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = OnboardingChecklist("Ready to share checklist", "Configured means the setting exists. Verified means GoMeet has observed the product flow working.", page.Onboarding).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = OnboardingChecklist("Ready to share checklist", "Configured means the setting exists. Verified means GoMeet has observed the product flow working, such as a sent SMTP test.", page.Onboarding).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

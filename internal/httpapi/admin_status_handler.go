@@ -249,11 +249,11 @@ func adminCalendarWarning(source calendar.Source, threshold time.Duration) strin
 }
 
 func buildAdminOnboardingChecklist(repo any, config RouterConfig) []webui.OnboardingChecklistItem {
-	smtpVerified := adminSMTPVerified(repo)
+	smtpVerified := config.SMTPConfigured && adminSMTPVerified(repo)
 	items := []webui.OnboardingChecklistItem{
 		adminChecklistItem("Public URL configured", "Set GOMEET_PUBLIC_URL to the public HTTPS origin used in emails and shared links.", strings.TrimSpace(config.PublicURL) != "", "Configured", "/admin/status#deployment-health"),
 		adminChecklistItem("Secure cookies configured", "Set GOMEET_SECURE_COOKIES=true when users access GoMeet over HTTPS.", config.SecureCookies, "Configured", "/admin/status#deployment-health"),
-		adminChecklistItem("SMTP verified", "Configure SMTP, then complete a test booking or email test so at least one delivery is sent.", smtpVerified, "Verified", "/admin/email/test"),
+		adminChecklistItem("SMTP verified", "Configured means SMTP settings are present; verified means a test booking or email test has sent at least one delivery.", smtpVerified, "Verified", "/admin/email/test"),
 	}
 	if !smtpVerified && config.SMTPConfigured {
 		items[2].Status = "Configured"

@@ -28,7 +28,7 @@ Before sending it to beta users, confirm:
 
 - The public URL uses the configured HTTPS domain.
 - The event name, timezone, availability, and instructions are correct.
-- SMTP is configured and one test confirmation email arrives.
+- SMTP is configured, then verified by one arriving test confirmation email.
 - The manage link in the email opens the public HTTPS site.
 
 ## Handle A Free Booking
