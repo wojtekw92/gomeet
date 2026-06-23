@@ -10,6 +10,20 @@ Create the first admin before sharing any booking links:
 2. Or run `gomeet bootstrap-admin -email admin@example.com -name Admin -password 'change-me'` from the deployed environment.
 3. After one admin exists, `/setup` is disabled. Sign in at `/login`.
 
+## Beta Go/No-Go
+
+Go only after these checks pass for the target deployment:
+
+- Public booking and manage links use the configured HTTPS `GOMEET_PUBLIC_URL`.
+- `GOMEET_SECURE_COOKIES=true` when users access the service over HTTPS.
+- SMTP is configured and one test confirmation email arrives.
+- Backup and restore have been tested for the target deployment path.
+- One free booking rehearsal is complete from signed-out booking through workspace verification.
+- If paid events are used, one paid rehearsal is complete through reference submission and authenticated workspace confirmation.
+- If calendar sync is used, one sync rehearsal is complete and imported busy time affects availability.
+- Support/contact ownership is confirmed before links go to beta users.
+- Workspace members can access their assigned workspaces and use current workspace tools there. Member, admin, and owner roles are access labels for now, not granular permissions.
+
 ## Create An Event
 
 Use the workspace UI rather than public pages:

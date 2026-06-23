@@ -11,6 +11,7 @@ import (
 )
 
 const sessionCookieName = "gomeet_session"
+const minPasswordLength = 8
 
 type authRepository interface {
 	AdminCount() (int, error)
@@ -56,6 +57,11 @@ func handleSetupPost(w http.ResponseWriter, r *http.Request, repo authRepository
 	if strings.TrimSpace(r.FormValue("email")) == "" || strings.TrimSpace(r.FormValue("name")) == "" || password == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = webui.SetupPage("Email, name, and password are required.").Render(r.Context(), w)
+		return
+	}
+	if len(password) < minPasswordLength {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = webui.SetupPage("Password must be at least 8 characters.").Render(r.Context(), w)
 		return
 	}
 	hash, err := auth.HashPassword(password)

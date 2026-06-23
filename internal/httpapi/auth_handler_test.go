@@ -41,7 +41,7 @@ func TestSetupDisabledAfterAdminExists(t *testing.T) {
 
 func TestSetupSuccessCreatesSecureSessionCookieWhenConfigured(t *testing.T) {
 	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
-	form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret"}}
+	form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret12"}}
 	req := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
@@ -52,6 +52,23 @@ func TestSetupSuccessCreatesSecureSessionCookieWhenConfigured(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
 	}
 	assertSessionCookie(t, recorder, false, true)
+}
+
+func TestSetupRejectsShortPassword(t *testing.T) {
+	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
+	form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"short"}}
+	req := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newSetupHandler(repo, true).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(recorder.Body.String(), "Password must be at least 8 characters.") {
+		t.Fatalf("body missing password length error: %s", recorder.Body.String())
+	}
 }
 
 func TestLoginSuccessCreatesSessionCookie(t *testing.T) {

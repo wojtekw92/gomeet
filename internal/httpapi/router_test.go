@@ -598,7 +598,7 @@ func TestRouterAllowsProtectedPostsFromPublicURLBehindProxy(t *testing.T) {
 			repo: &recordingBookingRepository{adminCount: 0, adminCountSet: true},
 			request: func(t *testing.T, repo *recordingBookingRepository) *http.Request {
 				t.Helper()
-				form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret"}}
+				form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret12"}}
 				req := httptest.NewRequest(http.MethodPost, "http://app.internal/setup", strings.NewReader(form.Encode()))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				return req
@@ -679,7 +679,7 @@ func TestRouterRejectsLoginPostWithoutSameOrigin(t *testing.T) {
 
 func TestRouterRejectsSetupPostWithoutSameOrigin(t *testing.T) {
 	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
-	form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret"}}
+	form := url.Values{"email": {"admin@example.com"}, "name": {"Admin"}, "password": {"secret12"}}
 	req := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()

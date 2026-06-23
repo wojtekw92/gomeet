@@ -62,6 +62,21 @@ func TestAdminUsersHandlerShowsDuplicateEmailError(t *testing.T) {
 	}
 }
 
+func TestAdminUsersHandlerRejectsShortPassword(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"create_user"}, "email": {"admin@example.com"}, "name": {"Admin"}, "password": {"short"}})
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(response.Body.String(), "Password must be at least 8 characters.") {
+		t.Fatalf("body missing password length error: %s", response.Body.String())
+	}
+	if repo.createdEmail != "" {
+		t.Fatalf("CreateLoginUser called for short password")
+	}
+}
+
 func postAdminUsersHandlerForm(repo *adminUsersHandlerRepo, form url.Values) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")

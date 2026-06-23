@@ -45,6 +45,10 @@ func handleAdminUsersPost(w http.ResponseWriter, r *http.Request, repo adminUser
 			err = errText("password is required")
 			break
 		}
+		if len(password) < minPasswordLength {
+			err = errText("Password must be at least 8 characters.")
+			break
+		}
 		var hash string
 		hash, err = auth.HashPassword(password)
 		if err == nil {

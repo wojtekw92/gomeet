@@ -675,6 +675,7 @@ templ WorkspaceBookingDetailPage(page BookingDetailPage) {
 						<div class="booking-detail-actions">
 							if page.CanConfirm {
 								<form method="post" action={ templ.URL(page.ConfirmAction) }>
+									<p class="event-meta">Only confirm after verifying the payment outside GoMeet.</p>
 									<button class="button" type="submit">Confirm payment</button>
 								</form>
 							}
@@ -877,6 +878,12 @@ templ PublicBookingPage(page BookingPage) {
 					if page.Paid {
 						<p class="price-callout">Payment required: { page.Price }</p>
 						<p class="event-meta">Payment is manual and host-confirmed. After you submit, this time is held while you complete payment. Use Manage booking to share the requested payment reference or note with the host.</p>
+						<ul class="setup-checklist">
+							<li>Choose an available time and submit your details.</li>
+							<li>Complete payment using the host's instructions.</li>
+							<li>Add your payment reference in Manage booking.</li>
+							<li>The host confirms payment before the booking is final.</li>
+						</ul>
 					} else {
 						<p class="event-meta">No payment is required. Submit the form to confirm your booking.</p>
 					}
@@ -1094,6 +1101,11 @@ templ BookingSuccessPage(success BookingSuccess) {
 					}
 					if success.PendingPayment {
 						<p class="event-meta">Payment status: { success.PaymentStatusLabel }. Your time is held while payment is pending. Use Manage booking to add or update your payment reference for the host. The host or admin will confirm your payment manually before the booking is fully confirmed.</p>
+						<ul class="setup-checklist">
+							<li>Complete payment using the host's instructions.</li>
+							<li>Open Manage booking to add your payment reference or note.</li>
+							<li>Wait for the host to verify payment and confirm the booking.</li>
+						</ul>
 						if success.PaymentExpiry != "" {
 							<p class="event-meta">Please complete payment before { success.PaymentExpiry } so the hold does not expire.</p>
 						}
@@ -1164,6 +1176,13 @@ templ BookingCancelPageView(page BookingCancelPage) {
 						}
 						if page.HasPayment {
 							<p class="event-meta">Status: { page.StatusLabel } / payment: { page.PaymentStatusLabel }</p>
+							if page.Status == "pending" && page.PaymentStatus == "pending" {
+								<ul class="setup-checklist">
+									<li>Complete payment using the host's instructions.</li>
+									<li>Save your payment reference or note below.</li>
+									<li>The host confirms payment before the booking is final.</li>
+								</ul>
+							}
 							if page.PaymentExpiry != "" {
 								<p class="event-meta">Payment deadline: { page.PaymentExpiry }. The host can confirm payment until this hold expires.</p>
 							}
