@@ -4,7 +4,7 @@ set -eu
 PROJECT=${GOMEET_SMOKE_PROJECT:-gomeet-smoke-$$}
 PORT=${GOMEET_SMOKE_PORT:-18080}
 BASE_URL="http://127.0.0.1:${PORT}"
-PUBLIC_URL=${GOMEET_SMOKE_PUBLIC_URL:-https://smoke.public.test}
+PUBLIC_URL=${GOMEET_SMOKE_PUBLIC_URL:-$BASE_URL}
 MARKER="/data/.docker-smoke-persistence"
 TMP_DIR=${TMPDIR:-/tmp}/gomeet-docker-smoke.$$
 ARTIFACT_DIR=${GOMEET_SMOKE_ARTIFACT_DIR:-$TMP_DIR}
@@ -253,11 +253,11 @@ verify_paid_confirmation() {
 
     get "$paid_success_path" 200
     assert_body_contains "Your booking is confirmed"
-    assert_body_contains "Payment status: paid"
+    assert_body_contains "Payment status: Confirmed/paid"
     assert_body_contains "host has confirmed payment"
     get "$paid_manage_path" 200
     assert_body_contains "Need to make a change?"
-    assert_body_contains "Status: confirmed / payment: paid"
+    assert_body_contains "Status: Confirmed and paid / payment: Confirmed/paid"
 
     assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'booking_confirmation' AND recipient = 'pat-docker-paid@example.com' AND status = 'sent';" 1
     assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'host_payment_confirmed' AND recipient = 'admin@example.com' AND status = 'sent';" 1
@@ -368,7 +368,7 @@ run_application_smoke() {
 
     get "$paid_success_path" 200
     assert_body_contains "Your time is held"
-    assert_body_contains "Payment status: pending"
+    assert_body_contains "Payment status: Waiting for host confirmation"
     assert_body_contains "Use transfer reference DOCKER-SMOKE."
     get "$paid_manage_path" 200
     assert_body_contains "Your time is held"
@@ -404,10 +404,10 @@ verify_application_persistence() {
     assert_body_contains "Payment required"
     get "$paid_success_path" 200
     assert_body_contains "Your booking is confirmed"
-    assert_body_contains "Payment status: paid"
+    assert_body_contains "Payment status: Confirmed/paid"
     get "$paid_manage_path" 200
     assert_body_contains "Pat Docker Paid"
-    assert_body_contains "Status: confirmed / payment: paid"
+    assert_body_contains "Status: Confirmed and paid / payment: Confirmed/paid"
     get "/app/pages/default/workspace/bookings/$paid_booking_uid" 200
     assert_body_contains "transfer DOCKER-PAID-123"
     assert_body_contains "Confirm success"
