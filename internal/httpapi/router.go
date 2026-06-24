@@ -67,6 +67,7 @@ func NewRouterWithEmailConfig(repo routerRepository, notifier *email.Notifier, c
 		return requireSameOriginWithPublicURL(next, config.PublicURL)
 	}
 
+	mountRootRoute(router, repo)
 	mountHealthRoutes(router, repo)
 	mountPublicRoutes(router, limiter, repo, manualProvider, notifier, config)
 	mountAuthRoutes(router, limiter, repo, requireConfiguredSameOrigin, config)
@@ -74,6 +75,28 @@ func NewRouterWithEmailConfig(repo routerRepository, notifier *email.Notifier, c
 	mountWorkspaceRoutes(router, limiter, repo, notifier, requireConfiguredSameOrigin, config)
 
 	return router
+}
+
+func mountRootRoute(router chi.Router, repo authRepository) {
+	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", http.MethodGet)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+
+		count, err := repo.AdminCount()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		if count == 0 {
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
+			return
+		}
+
+		http.Redirect(w, r, "/login?next=%2Fapp%2Fpages%2Fdefault%2Fworkspace", http.StatusSeeOther)
+	})
 }
 
 func mountHealthRoutes(router chi.Router, repo any) {

@@ -76,6 +76,34 @@ func TestRouterServesFaviconWithout404(t *testing.T) {
 	}
 }
 
+func TestRouterRootRedirectsToSetupBeforeFirstAdmin(t *testing.T) {
+	router := NewRouter(&recordingBookingRepository{adminCount: 0, adminCountSet: true})
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	if location := recorder.Header().Get("Location"); location != "/setup" {
+		t.Fatalf("Location = %q, want /setup", location)
+	}
+}
+
+func TestRouterRootRedirectsToLoginAfterSetup(t *testing.T) {
+	router := NewRouter(&recordingBookingRepository{adminCount: 1, adminCountSet: true})
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	if location := recorder.Header().Get("Location"); location != "/login?next=%2Fapp%2Fpages%2Fdefault%2Fworkspace" {
+		t.Fatalf("Location = %q, want login workspace redirect", location)
+	}
+}
+
 func TestRouterServesReadyCheck(t *testing.T) {
 	router := NewRouter(&recordingBookingRepository{})
 	recorder := httptest.NewRecorder()
