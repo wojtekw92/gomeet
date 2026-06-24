@@ -872,7 +872,7 @@ templ PublicBookingPage(page BookingPage) {
 						<div class="trust-copy">
 							<p>{ page.TrustCopy }</p>
 							<p>{ page.PolicyCopy }</p>
-							<p>Your booking details are shared with the host/operator for scheduling and notifications.</p>
+							<p>Your booking details are shared with the host for scheduling and notifications.</p>
 							<p>{ page.NextCopy }</p>
 							<p>{ page.ContactCopy }</p>
 						</div>
@@ -885,8 +885,6 @@ templ PublicBookingPage(page BookingPage) {
 							<li>Add your payment reference in Manage booking.</li>
 							<li>The host confirms payment before the booking is final.</li>
 						</ul>
-					} else {
-						<p class="event-meta">No payment is required. Submit the form to confirm your booking.</p>
 					}
 					</aside>
 					<div id="booking-calendar" class="booking-calendar-frame">
@@ -957,7 +955,7 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 					if calendar.Paid {
 						<p class="event-meta">Submitting this form holds the selected time while you complete manual payment. Use Manage booking afterward to add your payment reference or note. The host confirms payment before the booking is fully confirmed.</p>
 					} else {
-						<p class="event-meta">Submitting this form confirms your booking. No payment is required.</p>
+						<p class="event-meta">Submitting this form confirms your booking.</p>
 					}
 					if calendar.PaymentInstructions != "" {
 						<section class="payment-instructions">

@@ -1138,9 +1138,9 @@ func BuildBookingPage(repo PublicRepository, pageSlug, eventSlug string, date ti
 		Duration:            formatDuration(config.Duration),
 		Timezone:            config.Timezone,
 		TimezoneCopy:        "All available times are shown in " + config.Timezone + ".",
-		TrustCopy:           pageName + " uses this booking page to reserve real availability for " + config.Name + ".",
-		PolicyCopy:          "Need to cancel or reschedule? Use the manage link in your confirmation email while the booking is active. If payment is required, the time is held until the payment deadline and confirmed manually by the host.",
-		NextCopy:            "After you submit, you will see a confirmation page and receive an email with the manage link for this booking.",
+		TrustCopy:           "Choose an available time for " + config.Name + ".",
+		PolicyCopy:          "Use the manage link in your confirmation email to cancel or reschedule while the booking is active.",
+		NextCopy:            "After you submit, you will see a confirmation page and receive the manage link by email.",
 		ContactCopy:         publicContactCopy(hostEmail),
 		HostEmail:           hostEmail,
 		Date:                date.Format("2006-01-02"),
@@ -1153,6 +1153,7 @@ func BuildBookingPage(repo PublicRepository, pageSlug, eventSlug string, date ti
 	}
 	if config.Paid {
 		page.Price = formatPrice(config.PriceCents, config.Currency)
+		page.PolicyCopy = "Use the manage link in your confirmation email to cancel or reschedule while the booking is active. Paid bookings are held until the payment deadline and confirmed manually by the host."
 	}
 
 	selector, err := BuildSlotSelector(repo, config, date, now)

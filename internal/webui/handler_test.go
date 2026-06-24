@@ -916,7 +916,7 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	if strings.Contains(body, `type="date"`) || strings.Contains(body, "Show slots") {
 		t.Fatalf("booking page still exposes date picker form: %s", body)
 	}
-	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team.", "Sales Team uses this booking page to reserve real availability for Sales Intro.", "All available times are shown in Europe/Warsaw.", "Need to cancel or reschedule? Use the manage link in your confirmation email while the booking is active.", "Questions? Contact host@example.com.", "Choose a time that works for you.", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
+	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team.", "Choose an available time for Sales Intro.", "All available times are shown in Europe/Warsaw.", "Use the manage link in your confirmation email to cancel or reschedule while the booking is active.", "Your booking details are shared with the host for scheduling and notifications.", "Questions? Contact host@example.com.", "Choose a time that works for you.", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("booking page missing %q: %s", want, body)
 		}
@@ -932,6 +932,11 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	for _, notWant := range []string{`unpkg.com`, `htmx.org@`, `alpinejs@`, `data-confirmation-step hidden`, `data-confirmation-step x-bind:hidden="!confirming" x-show="confirming" x-cloak`} {
 		if strings.Contains(body, notWant) {
 			t.Fatalf("booking page contains non-progressive markup %q: %s", notWant, body)
+		}
+	}
+	for _, notWant := range []string{"Payment required", "No payment is required", "Paid bookings are held", "payment deadline"} {
+		if strings.Contains(body, notWant) {
+			t.Fatalf("free booking page contains payment copy %q: %s", notWant, body)
 		}
 	}
 	for _, want := range []string{`name="customer_name"`, `name="customer_email"`, `type="submit"`} {
@@ -956,7 +961,7 @@ func TestPublicBookingPageUsesDefaultSupportCopyWithoutHostEmail(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Sales uses this booking page to reserve real availability for Sales Intro.", "After you submit, you will see a confirmation page and receive an email with the manage link for this booking.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
+	for _, want := range []string{"Choose an available time for Sales Intro.", "After you submit, you will see a confirmation page and receive the manage link by email.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("booking page missing %q: %s", want, recorder.Body.String())
 		}
