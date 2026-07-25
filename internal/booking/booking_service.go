@@ -126,16 +126,12 @@ func CreateBooking(req CreateBookingRequest) (Booking, error) {
 	if req.Repository == nil {
 		return Booking{}, fmt.Errorf("repository is required")
 	}
+	if err := ValidateBookingInput(req.CustomerName, req.CustomerEmail, req.CustomerPhone, req.CustomerNotes, req.GuestEmails); err != nil {
+		return Booking{}, err
+	}
 
 	customerName := strings.TrimSpace(req.CustomerName)
-	if customerName == "" {
-		return Booking{}, fmt.Errorf("customer name is required")
-	}
-
 	customerEmail := strings.TrimSpace(req.CustomerEmail)
-	if customerEmail == "" {
-		return Booking{}, fmt.Errorf("customer email is required")
-	}
 
 	slot, err := ValidateBookingSlot(req.Slot)
 	if err != nil {

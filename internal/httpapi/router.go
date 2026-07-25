@@ -45,6 +45,7 @@ type RouterConfig struct {
 	EmailWorkerDisabled              bool
 	EmailWorkerInterval              time.Duration
 	EmailWorkerBatchSize             int
+	EmailDeliveryStaleTimeout        time.Duration
 	EmailWorkerLastRun               func() time.Time
 	PendingPaidBookingExpiryInterval time.Duration
 	PendingPaidBookingExpiryLastRun  func() time.Time
@@ -95,7 +96,17 @@ func mountRootRoute(router chi.Router, repo authRepository) {
 			return
 		}
 
-		http.Redirect(w, r, "/login?next=%2Fapp%2Fpages%2Fdefault%2Fworkspace", http.StatusSeeOther)
+		user, ok := loadCurrentUser(r, repo)
+		if !ok {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		workspacePath, err := defaultWorkspacePath(repo, user)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		http.Redirect(w, r, workspacePath, http.StatusSeeOther)
 	})
 }
 
@@ -152,8 +163,6 @@ func mountPublicRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo 
 	cancelHandler := NewCancelBookingHandlerWithPublicURL(repo, notifier, config.PublicURL)
 	guestDeclineHandler := NewGuestDeclineHandler(repo)
 
-	router.Handle("/slots", withRateLimit(limiter, "slots", 30, time.Minute, NewSlotHandler(repo)))
-	router.Handle("/bookings", withRateLimit(limiter, "bookings", 20, time.Minute, NewBookingHandlerWithPublicURL(repo, config.PublicURL)))
 	router.Handle("/bookings/*", withRateLimit(limiter, "cancel", 20, time.Minute, bookingPathHandler(publicBookingHandler, cancelHandler, guestDeclineHandler)))
 	router.Handle("/pages/*", withRateLimit(limiter, "page-events", 120, time.Minute, pagePathHandler(publicBookingHandler, NewPageEventHandlerWithPublicURL(repo, manualProvider, notifier, config.PublicURL))))
 	router.Handle("/events/*", withRateLimit(limiter, "events", 120, time.Minute, NewEventHandlerWithPublicURL(repo, manualProvider, notifier, config.PublicURL)))
@@ -174,7 +183,7 @@ func mountAdminRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo a
 	router.Handle("/admin/status", withRateLimit(limiter, "admin", 60, time.Minute, requireAdminAPI(repo, nil, requireConfiguredSameOrigin(NewAdminStatusHandler(repo, config)))))
 	router.Handle("/admin/users", withRateLimit(limiter, "admin", 60, time.Minute, requireAdminAPI(repo, nil, requireConfiguredSameOrigin(adminUsersHandler))))
 	router.Handle("/admin/users/*", withRateLimit(limiter, "admin", 60, time.Minute, requireAdminAPI(repo, nil, requireConfiguredSameOrigin(NewAdminCalendarHandler(repo)))))
-	router.Handle("/admin/email/test", withRateLimit(limiter, "admin", 60, time.Minute, requireAdminAPI(repo, nil, requireConfiguredSameOrigin(NewAdminEmailTestHandler(notifier)))))
+	router.Handle("/admin/email/test", withRateLimit(limiter, "admin", 60, time.Minute, requireAdminAPI(repo, nil, requireConfiguredSameOrigin(newAdminEmailTestHandler(notifier, config.SMTPConfigured)))))
 	router.Handle("/payments/manual/*", withRateLimit(limiter, "payments", 20, time.Minute, requireAdminAPI(repo, nil, requireConfiguredSameOrigin(NewManualPaymentConfirmHandlerWithPublicURL(repo, notifier, config.PublicURL)))))
 
 	router.Handle("/ui/assets/*", webui.NewAssetHandler())

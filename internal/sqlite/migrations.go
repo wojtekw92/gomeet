@@ -155,6 +155,28 @@ func Migrate(db *sql.DB) error {
 	if err := migrateVersion21(db); err != nil {
 		return err
 	}
+	if err := migrateVersion22(db); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func migrateVersion22(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 22)`).Scan(&exists); err != nil {
+		return fmt.Errorf("check schema version 22: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+
+	if _, err := db.Exec(`ALTER TABLE event_types ADD COLUMN location TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return fmt.Errorf("migrate schema version 22: %w", err)
+	}
+	if err := recordMigration(db, 22); err != nil {
+		return err
+	}
 
 	return nil
 }

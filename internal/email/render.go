@@ -31,6 +31,7 @@ type HostBookingEmailData struct {
 	CustomerEmail       string
 	Start               time.Time
 	End                 time.Time
+	Location            string
 	Status              string
 	PaymentDeadline     time.Time
 	PaymentReference    string
@@ -276,6 +277,11 @@ func renderHostBookingBody(data HostBookingEmailData, status string) string {
 	b.WriteString("Ends: ")
 	b.WriteString(data.End.Format(time.RFC1123))
 	b.WriteString("\n")
+	if strings.TrimSpace(data.Location) != "" {
+		b.WriteString("Location: ")
+		b.WriteString(strings.TrimSpace(data.Location))
+		b.WriteString("\n")
+	}
 	if !data.PaymentDeadline.IsZero() {
 		b.WriteString("Payment deadline: ")
 		b.WriteString(data.PaymentDeadline.Format(time.RFC1123))

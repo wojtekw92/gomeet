@@ -15,7 +15,7 @@ import (
 
 func TestEventSlotsReturnsSlotsFromPersistedConfig(t *testing.T) {
 	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
-	req := httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2026-07-13", nil)
+	req := httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2030-01-07", nil)
 	recorder := httptest.NewRecorder()
 
 	NewEventHandler(repo).ServeHTTP(recorder, req)
@@ -23,7 +23,7 @@ func TestEventSlotsReturnsSlotsFromPersistedConfig(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusOK, recorder.Body.String())
 	}
-	want := `{"slots":[{"start":"2026-07-13T09:00:00+02:00","end":"2026-07-13T09:30:00+02:00"},{"start":"2026-07-13T09:30:00+02:00","end":"2026-07-13T10:00:00+02:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2030-01-07T09:00:00+01:00","end":"2030-01-07T09:30:00+01:00"},{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
 	if recorder.Body.String() != want {
 		t.Fatalf("body = %s, want %s", recorder.Body.String(), want)
 	}
@@ -54,7 +54,7 @@ func TestPageEventSlotsRequiresDate(t *testing.T) {
 func TestEventBookingUsesPersistedConfig(t *testing.T) {
 	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"customer_phone": "+48123123123"
@@ -70,7 +70,7 @@ func TestEventBookingUsesPersistedConfig(t *testing.T) {
 	if len(repo.saved) != 1 {
 		t.Fatalf("saved %d bookings, want 1", len(repo.saved))
 	}
-	if got := repo.saved[0].Start.Format(time.RFC3339); got != "2026-07-13T09:00:00+02:00" {
+	if got := repo.saved[0].Start.Format(time.RFC3339); got != "2030-01-07T09:00:00+01:00" {
 		t.Fatalf("booking start = %s", got)
 	}
 	if repo.saved[0].EventSlug != "intro-call" {
@@ -81,7 +81,7 @@ func TestEventBookingUsesPersistedConfig(t *testing.T) {
 func TestEventBookingUsesPublicURLForManageURL(t *testing.T) {
 	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -102,7 +102,7 @@ func TestEventBookingSucceedsWhenEmailSenderFails(t *testing.T) {
 	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
 	notifier := email.NewNotifier(failingSender{}, repo)
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -130,7 +130,7 @@ func TestPageEventBookingSendsHostNotificationForFreeBooking(t *testing.T) {
 	sender := &messageRecordingSender{}
 	notifier := email.NewNotifier(sender, repo)
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -160,7 +160,7 @@ func TestPageEventBookingStoresPageHostAndEvent(t *testing.T) {
 	config.HostUserUID = "host_a"
 	repo := &recordingBookingRepository{eventConfig: config}
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -189,7 +189,7 @@ func TestPageEventBookingForPaidEventReturnsCheckoutURL(t *testing.T) {
 	config.PaymentTTL = 15 * time.Minute
 	repo := &recordingBookingRepository{eventConfig: config}
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -228,7 +228,7 @@ func TestPageEventBookingForPaidEventSendsPendingPaymentEmail(t *testing.T) {
 	sender := &messageRecordingSender{}
 	notifier := email.NewNotifierWithPublicURL(sender, repo, "https://meet.example.com")
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"guest_emails": ["grace@example.com"]
@@ -267,7 +267,7 @@ func TestPageEventBookingForPaidEventSendsHostPendingHoldNotification(t *testing
 	sender := &messageRecordingSender{}
 	notifier := email.NewNotifierWithPublicURL(sender, repo, "https://meet.example.com")
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -300,7 +300,7 @@ func (s *messageRecordingSender) Send(_ context.Context, msg email.Message) erro
 func TestEventBookingRejectsClientAvailability(t *testing.T) {
 	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
 	body := strings.NewReader(`{
-		"start_at": "2026-07-13T09:00:00+02:00",
+		"start_at": "2030-01-07T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"availability": []
@@ -318,9 +318,63 @@ func TestEventBookingRejectsClientAvailability(t *testing.T) {
 	}
 }
 
+func TestEventBookingRejectsInvalidCustomerAndGuestInput(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "long customer name",
+			body: `{"start_at":"2030-01-07T09:00:00+01:00","customer_name":"` + strings.Repeat("a", 201) + `","customer_email":"ada@example.com"}`,
+			want: "customer name must be at most 200 characters",
+		},
+		{
+			name: "invalid customer email",
+			body: `{"start_at":"2030-01-07T09:00:00+01:00","customer_name":"Ada Lovelace","customer_email":"not-an-email"}`,
+			want: "customer email must be a valid email address",
+		},
+		{
+			name: "long customer phone",
+			body: `{"start_at":"2030-01-07T09:00:00+01:00","customer_name":"Ada Lovelace","customer_email":"ada@example.com","customer_phone":"` + strings.Repeat("1", 51) + `"}`,
+			want: "customer phone must be at most 50 characters",
+		},
+		{
+			name: "long customer notes",
+			body: `{"start_at":"2030-01-07T09:00:00+01:00","customer_name":"Ada Lovelace","customer_email":"ada@example.com","customer_notes":"` + strings.Repeat("a", 2001) + `"}`,
+			want: "customer notes must be at most 2000 characters",
+		},
+		{
+			name: "too many guests",
+			body: `{"start_at":"2030-01-07T09:00:00+01:00","customer_name":"Ada Lovelace","customer_email":"ada@example.com","guest_emails":["a@example.com","b@example.com","c@example.com","d@example.com","e@example.com","f@example.com","g@example.com","h@example.com","i@example.com","j@example.com","k@example.com"]}`,
+			want: "guest emails must contain at most 10 addresses",
+		},
+		{
+			name: "invalid guest email",
+			body: `{"start_at":"2030-01-07T09:00:00+01:00","customer_name":"Ada Lovelace","customer_email":"ada@example.com","guest_emails":["not-an-email"]}`,
+			want: "guest email 1 must be a valid email address",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(tt.body))
+
+			NewEventHandler(repo).ServeHTTP(recorder, request)
+
+			assertJSONError(t, recorder, http.StatusBadRequest, "invalid_request", tt.want)
+			if len(repo.saved) != 0 {
+				t.Fatalf("saved %d bookings, want 0", len(repo.saved))
+			}
+		})
+	}
+}
+
 func TestEventSlotsReturnsNotFoundForMissingSlug(t *testing.T) {
 	repo := &recordingBookingRepository{eventErr: errors.New("event config not found")}
-	req := httptest.NewRequest(http.MethodGet, "/events/missing/slots?date=2026-07-13", nil)
+	req := httptest.NewRequest(http.MethodGet, "/events/missing/slots?date=2030-01-07", nil)
 	recorder := httptest.NewRecorder()
 
 	NewEventHandler(repo).ServeHTTP(recorder, req)
@@ -332,7 +386,7 @@ func TestEventHandlersMethodNotAllowedIncludesAllowHeader(t *testing.T) {
 	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
 
 	slots := httptest.NewRecorder()
-	NewEventHandler(repo).ServeHTTP(slots, httptest.NewRequest(http.MethodPost, "/events/intro-call/slots?date=2026-07-13", nil))
+	NewEventHandler(repo).ServeHTTP(slots, httptest.NewRequest(http.MethodPost, "/events/intro-call/slots?date=2030-01-07", nil))
 	if slots.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("slots status = %d, want %d", slots.Code, http.StatusMethodNotAllowed)
 	}
@@ -357,7 +411,7 @@ func publicEventConfig() booking.EventConfig {
 		Timezone:     "Europe/Warsaw",
 		Duration:     30 * time.Minute,
 		SlotInterval: 30 * time.Minute,
-		MaxFuture:    365 * 24 * time.Hour,
+		MaxFuture:    10 * 365 * 24 * time.Hour,
 		Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
 	}
 }

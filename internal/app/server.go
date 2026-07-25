@@ -20,6 +20,7 @@ type Config struct {
 	EmailWorkerDisabled              bool
 	EmailWorkerInterval              time.Duration
 	EmailWorkerBatchSize             int
+	EmailDeliveryStaleTimeout        time.Duration
 	EmailWorkerLastRun               func() time.Time
 	PendingPaidBookingExpiryInterval time.Duration
 	PendingPaidBookingExpiryLastRun  func() time.Time
@@ -52,6 +53,7 @@ func NewHandlerWithConfig(db *sql.DB, config Config) (http.Handler, error) {
 		EmailWorkerDisabled:              config.EmailWorkerDisabled,
 		EmailWorkerInterval:              config.EmailWorkerInterval,
 		EmailWorkerBatchSize:             config.EmailWorkerBatchSize,
+		EmailDeliveryStaleTimeout:        config.EmailDeliveryStaleTimeout,
 		EmailWorkerLastRun:               config.EmailWorkerLastRun,
 		PendingPaidBookingExpiryInterval: config.PendingPaidBookingExpiryInterval,
 		PendingPaidBookingExpiryLastRun:  config.PendingPaidBookingExpiryLastRun,

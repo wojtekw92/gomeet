@@ -1,6 +1,8 @@
 package sqlite
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -49,6 +51,39 @@ func (r BookingRepository) LoadLoginUserByEmail(email string) (auth.CurrentUser,
 	}
 	user.IsAdmin = isAdmin == 1
 	return user, nil
+}
+
+func (r BookingRepository) ResetPassword(email, passwordHash string) error {
+	email = strings.TrimSpace(email)
+	passwordHash = strings.TrimSpace(passwordHash)
+	if email == "" || passwordHash == "" {
+		return fmt.Errorf("email and password hash are required")
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin password reset: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`UPDATE users SET password_hash = ?, updated_at = ? WHERE lower(email) = lower(?)`, passwordHash, formatTime(time.Now().UTC()), email)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check password update: %w", err)
+	}
+	if updated == 0 {
+		return fmt.Errorf("user not found")
+	}
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE lower(email) = lower(?))`, email); err != nil {
+		return fmt.Errorf("delete user sessions: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit password reset: %w", err)
+	}
+	return nil
 }
 
 func (r BookingRepository) LoadUserEmailByUID(uid string) (string, error) {
@@ -268,6 +303,25 @@ func (r BookingRepository) UserCanAccessPage(userID int64, pageSlug string) (boo
 		return false, fmt.Errorf("check page access: %w", err)
 	}
 	return allowed == 1, nil
+}
+
+func (r BookingRepository) FirstAccessiblePageSlug(userID int64) (string, error) {
+	var pageSlug string
+	err := r.db.QueryRow(`
+		SELECT pages.slug
+		FROM page_members
+		JOIN pages ON pages.id = page_members.page_id
+		WHERE page_members.user_id = ? AND page_members.role IN ('owner', 'admin', 'member')
+		ORDER BY pages.slug
+		LIMIT 1
+	`, userID).Scan(&pageSlug)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("load first accessible page: %w", err)
+	}
+	return pageSlug, nil
 }
 
 func validPageRole(role string) bool {

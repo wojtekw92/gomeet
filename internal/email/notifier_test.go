@@ -121,13 +121,33 @@ func TestNotifierSendsHostBookingNotificationOnlyToHost(t *testing.T) {
 		End:           start.Add(30 * time.Minute),
 	}
 
-	notifier.SendHostBookingConfirmed(context.Background(), booking.EventConfig{Name: "Intro Call"}, b, "host@example.com", "/app/pages/sales/workspace/bookings/booking_1")
+	notifier.SendHostBookingConfirmed(context.Background(), booking.EventConfig{Name: "Intro Call", Location: "Room 4"}, b, "host@example.com", "/app/pages/sales/workspace/bookings/booking_1")
 
 	if len(sender.messages) != 1 {
 		t.Fatalf("sent messages = %d, want 1 host message", len(sender.messages))
 	}
 	if sender.messages[0].To[0] != "host@example.com" || strings.Contains(strings.Join(sender.messages[0].To, ","), "ada@example.com") {
 		t.Fatalf("recipients = %#v, want host only", sender.messages[0].To)
+	}
+	if !strings.Contains(sender.messages[0].TextBody, "Location: Room 4") {
+		t.Fatalf("host body missing location: %q", sender.messages[0].TextBody)
+	}
+}
+
+func TestNotifierPropagatesEventLocationToBookingEmailAndICal(t *testing.T) {
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, nil)
+	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+	b := booking.Booking{UID: "booking_1", CustomerEmail: "ada@example.com", Start: start, End: start.Add(30 * time.Minute)}
+
+	notifier.SendBookingConfirmation(context.Background(), booking.EventConfig{Name: "Intro Call", Location: "Room 4 or https://meet.example.com/intro"}, b, "/bookings/booking_1/manage")
+
+	if len(sender.messages) != 1 {
+		t.Fatalf("sent messages = %d, want 1", len(sender.messages))
+	}
+	msg := sender.messages[0]
+	if !strings.Contains(msg.TextBody, "Location: Room 4 or https://meet.example.com/intro") || len(msg.Attachments) != 1 || !strings.Contains(string(msg.Attachments[0].Data), "LOCATION:Room 4 or https://meet.example.com/intro") {
+		t.Fatalf("message missing location propagation: %#v", msg)
 	}
 }
 
@@ -160,9 +180,10 @@ func TestNotifierSendsHostPaymentConfirmedNotification(t *testing.T) {
 	}
 }
 
-func TestNotifierQueuesFailedPaymentConfirmationEmail(t *testing.T) {
+func TestNotifierQueuesPaymentConfirmationWithoutSendingSynchronously(t *testing.T) {
 	repo := &recordingQueueRepository{}
-	notifier := NewNotifier(failingEmailSender{}, repo)
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, repo)
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	b := booking.Booking{
 		UID:           "booking_1",
@@ -177,8 +198,66 @@ func TestNotifierQueuesFailedPaymentConfirmationEmail(t *testing.T) {
 
 	notifier.SendBookingConfirmation(context.Background(), booking.EventConfig{Name: "Intro Call"}, b, "/bookings/booking_1/manage?token=manage_token")
 
-	if repo.enqueuedID != 1 || repo.retryableID != 1 || repo.enqueuedKind != DeliveryBookingConfirmation || repo.enqueuedTo != "ada@example.com" {
-		t.Fatalf("queued id/kind/to/retryable = %d/%q/%q/%d, want retryable booking confirmation", repo.enqueuedID, repo.enqueuedKind, repo.enqueuedTo, repo.retryableID)
+	if len(sender.messages) != 0 {
+		t.Fatalf("sent messages = %d, want queue-only notification", len(sender.messages))
+	}
+	if repo.enqueuedID != 1 || repo.enqueuedKind != DeliveryBookingConfirmation || repo.enqueuedTo != "ada@example.com" {
+		t.Fatalf("queued id/kind/to = %d/%q/%q, want pending booking confirmation", repo.enqueuedID, repo.enqueuedKind, repo.enqueuedTo)
+	}
+	if repo.retryableID != 0 {
+		t.Fatalf("retryable id = %d, want untouched pending delivery", repo.retryableID)
+	}
+}
+
+func TestNotifierFallsBackToDirectSendWhenQueueFails(t *testing.T) {
+	repo := &recordingQueueRepository{enqueueErr: errors.New("database unavailable")}
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, repo)
+
+	err := notifier.SendTest(context.Background(), "Ada Lovelace <ada@example.com>")
+
+	if err != nil {
+		t.Fatalf("SendTest error = %v", err)
+	}
+	if len(sender.messages) != 1 {
+		t.Fatalf("sent messages = %d, want direct fallback", len(sender.messages))
+	}
+}
+
+func TestNotifierReportsQueueAndDirectSendFailure(t *testing.T) {
+	repo := &recordingQueueRepository{enqueueErr: errors.New("database unavailable")}
+	notifier := NewNotifier(failingEmailSender{}, repo)
+
+	err := notifier.SendTest(context.Background(), "ada@example.com")
+
+	if err == nil || !strings.Contains(err.Error(), "enqueue email delivery: database unavailable") || !strings.Contains(err.Error(), "direct send: smtp unavailable") {
+		t.Fatalf("SendTest error = %v, want queue and direct send errors", err)
+	}
+}
+
+func TestNotifierDoesNotTreatNoopFallbackAsDelivery(t *testing.T) {
+	repo := &recordingQueueRepository{enqueueErr: errors.New("database unavailable")}
+	notifier := NewNotifier(NoopSender{}, repo)
+
+	err := notifier.SendTest(context.Background(), "ada@example.com")
+
+	if err == nil || !strings.Contains(err.Error(), "enqueue email delivery: database unavailable") {
+		t.Fatalf("SendTest error = %v, want enqueue failure", err)
+	}
+	if repo.sentID != 0 {
+		t.Fatalf("sentID = %d, want no false delivery", repo.sentID)
+	}
+}
+
+func TestNotifierSendsDirectlyWithoutQueueRepository(t *testing.T) {
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, nil)
+
+	if err := notifier.SendTest(context.Background(), "ada@example.com"); err != nil {
+		t.Fatalf("SendTest: %v", err)
+	}
+	if len(sender.messages) != 1 {
+		t.Fatalf("sent messages = %d, want direct fallback", len(sender.messages))
 	}
 }
 
@@ -353,9 +432,13 @@ type recordingQueueRepository struct {
 	sentErr       error
 	retryableErr  error
 	failedErr     error
+	enqueueErr    error
 }
 
 func (r *recordingQueueRepository) EnqueueEmailDelivery(bookingUID, kind, recipient string, msg Message, createdAt time.Time) (int64, error) {
+	if r.enqueueErr != nil {
+		return 0, r.enqueueErr
+	}
 	r.enqueuedID++
 	r.enqueuedKind = kind
 	r.enqueuedTo = recipient

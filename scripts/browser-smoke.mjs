@@ -702,7 +702,7 @@ async function cleanup() {
   }
   await delay(300);
   if (exitCode === 0) {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   } else {
     console.error(`preserved browser smoke artifacts: ${tempDir}`);
   }

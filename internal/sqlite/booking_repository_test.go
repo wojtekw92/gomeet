@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -116,6 +115,80 @@ func TestBookingRepositoryCreateLoginUserPersistsAdminAndRejectsDuplicateEmail(t
 	}
 }
 
+func TestBookingRepositoryResetPasswordDeletesOnlyUsersSessions(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	user, err := repo.CreateLoginUser("user@example.com", "User", "old-hash", false)
+	if err != nil {
+		t.Fatalf("CreateLoginUser returned error: %v", err)
+	}
+	other, err := repo.CreateLoginUser("other@example.com", "Other", "other-hash", false)
+	if err != nil {
+		t.Fatalf("CreateLoginUser returned error: %v", err)
+	}
+	loadedUser, err := repo.LoadLoginUserByEmail(user.Email)
+	if err != nil {
+		t.Fatalf("LoadLoginUserByEmail returned error: %v", err)
+	}
+	loadedOther, err := repo.LoadLoginUserByEmail(other.Email)
+	if err != nil {
+		t.Fatalf("LoadLoginUserByEmail returned error: %v", err)
+	}
+	expiresAt := time.Now().Add(time.Hour)
+	for _, tokenHash := range []string{"user-session-1", "user-session-2"} {
+		if err := repo.CreateSession(tokenHash, loadedUser.ID, expiresAt); err != nil {
+			t.Fatalf("CreateSession returned error: %v", err)
+		}
+	}
+	if err := repo.CreateSession("other-session", loadedOther.ID, expiresAt); err != nil {
+		t.Fatalf("CreateSession returned error: %v", err)
+	}
+
+	if err := repo.ResetPassword(" USER@example.com ", "new-hash"); err != nil {
+		t.Fatalf("ResetPassword returned error: %v", err)
+	}
+
+	loadedUser, err = repo.LoadLoginUserByEmail(user.Email)
+	if err != nil {
+		t.Fatalf("LoadLoginUserByEmail returned error: %v", err)
+	}
+	if loadedUser.PasswordHash != "new-hash" {
+		t.Fatalf("PasswordHash = %q, want new-hash", loadedUser.PasswordHash)
+	}
+	for _, tokenHash := range []string{"user-session-1", "user-session-2"} {
+		if _, err := repo.LoadSession(tokenHash, time.Now()); err == nil {
+			t.Fatalf("LoadSession(%q) returned nil error, want deleted session", tokenHash)
+		}
+	}
+	if _, err := repo.LoadSession("other-session", time.Now()); err != nil {
+		t.Fatalf("LoadSession for other user returned error: %v", err)
+	}
+}
+
+func TestBookingRepositoryResetPasswordRejectsUnknownUser(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	err = NewBookingRepository(db).ResetPassword("missing@example.com", "new-hash")
+	assertErrorContains(t, err, "user not found")
+}
+
 func TestBookingRepositoryPageMemberValidationRemovalAndAccess(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -161,6 +234,45 @@ func TestBookingRepositoryPageMemberValidationRemovalAndAccess(t *testing.T) {
 	}
 	if allowed {
 		t.Fatalf("removed member can still access page")
+	}
+}
+
+func TestBookingRepositoryFirstAccessiblePageSlug(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	if _, err := repo.CreateLoginUser("member@example.com", "Member", "password-hash", false); err != nil {
+		t.Fatalf("CreateLoginUser returned error: %v", err)
+	}
+	user, err := repo.LoadLoginUserByEmail("member@example.com")
+	if err != nil {
+		t.Fatalf("LoadLoginUserByEmail returned error: %v", err)
+	}
+	if slug, err := repo.FirstAccessiblePageSlug(user.ID); err != nil || slug != "" {
+		t.Fatalf("unassigned FirstAccessiblePageSlug = %q, %v, want empty without error", slug, err)
+	}
+	for _, slug := range []string{"support", "sales"} {
+		if err := repo.SavePage(slug, slug); err != nil {
+			t.Fatalf("SavePage(%q) returned error: %v", slug, err)
+		}
+		if err := repo.AddPageMember(slug, "member@example.com", "member"); err != nil {
+			t.Fatalf("AddPageMember(%q) returned error: %v", slug, err)
+		}
+	}
+	slug, err := repo.FirstAccessiblePageSlug(user.ID)
+	if err != nil {
+		t.Fatalf("FirstAccessiblePageSlug returned error: %v", err)
+	}
+	if slug != "sales" {
+		t.Fatalf("slug = %q, want sales", slug)
 	}
 }
 
@@ -362,6 +474,23 @@ func TestMigrateRecordsSchemaVersion(t *testing.T) {
 	}
 }
 
+func TestMigrateVersion22AddsEventLocation(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	var location string
+	if err := db.QueryRow(`SELECT location FROM event_types LIMIT 1`).Scan(&location); err != sql.ErrNoRows {
+		t.Fatalf("query event location error = %v, want sql.ErrNoRows", err)
+	}
+}
+
 func TestMigrateVersion12CreatesHotPathIndexes(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -521,7 +650,7 @@ func TestBookingRepositoryAcceptsCurrentEmailDeliveryKinds(t *testing.T) {
 	}
 }
 
-func TestFailedHostAndPaymentEmailsQueueSuccessfully(t *testing.T) {
+func TestNotifierQueuesHostAndPaymentEmails(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -532,7 +661,7 @@ func TestFailedHostAndPaymentEmailsQueueSuccessfully(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 	repo := NewBookingRepository(db)
-	notifier := email.NewNotifierWithPublicURL(failingSender{}, repo, "https://meet.example.com")
+	notifier := email.NewNotifierWithPublicURL(nil, repo, "https://meet.example.com")
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	b := booking.Booking{
 		UID:              "booking_1",
@@ -563,12 +692,12 @@ func TestFailedHostAndPaymentEmailsQueueSuccessfully(t *testing.T) {
 	}
 	for _, kind := range wantKinds {
 		var count int
-		err := db.QueryRow(`SELECT COUNT(*) FROM email_deliveries WHERE kind = ? AND status = ?`, kind, email.DeliveryStatusRetryable).Scan(&count)
+		err := db.QueryRow(`SELECT COUNT(*) FROM email_deliveries WHERE kind = ? AND status = ?`, kind, email.DeliveryStatusPending).Scan(&count)
 		if err != nil {
 			t.Fatalf("count queued %s deliveries: %v", kind, err)
 		}
 		if count != 1 {
-			t.Fatalf("queued retryable %s deliveries = %d, want 1", kind, count)
+			t.Fatalf("queued pending %s deliveries = %d, want 1", kind, count)
 		}
 	}
 }
@@ -821,12 +950,6 @@ func TestMigrateVersion20EmailDeliveryConstraints(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO email_deliveries (booking_uid, kind, recipient, status, created_at) VALUES (?, ?, ?, ?, ?)`, "booking_2", "unknown_kind", "ada@example.com", email.DeliveryStatusPending, formatTime(time.Now().UTC())); err == nil {
 		t.Fatalf("insert unknown kind error = nil, want constraint failure")
 	}
-}
-
-type failingSender struct{}
-
-func (failingSender) Send(context.Context, email.Message) error {
-	return errors.New("smtp unavailable")
 }
 
 func TestBookingRepositoryReportsPendingHoldsAndCalendarFailures(t *testing.T) {
@@ -2269,6 +2392,7 @@ func TestBookingRepositorySavesAndLoadsEventConfig(t *testing.T) {
 	repo := NewBookingRepository(db)
 	config := validEventConfig()
 	config.Description = "A short discovery call."
+	config.Location = "Room 4 or https://meet.example.com/intro"
 	config.InviteeQuestion = "What should we cover?"
 	config.InviteeQuestionDefault = "Please include your company, project stage, and goal."
 	if err := repo.SaveEventConfig(config); err != nil {
@@ -2280,7 +2404,7 @@ func TestBookingRepositorySavesAndLoadsEventConfig(t *testing.T) {
 		t.Fatalf("LoadEventConfigBySlug returned error: %v", err)
 	}
 
-	if loaded.Slug != config.Slug || loaded.Name != config.Name || loaded.Description != config.Description || loaded.InviteeQuestion != config.InviteeQuestion || loaded.InviteeQuestionDefault != config.InviteeQuestionDefault || loaded.Timezone != config.Timezone {
+	if loaded.Slug != config.Slug || loaded.Name != config.Name || loaded.Description != config.Description || loaded.Location != config.Location || loaded.InviteeQuestion != config.InviteeQuestion || loaded.InviteeQuestionDefault != config.InviteeQuestionDefault || loaded.Timezone != config.Timezone {
 		t.Fatalf("loaded config = %#v, want %#v", loaded, config)
 	}
 	if loaded.Duration != config.Duration || loaded.SlotInterval != config.SlotInterval || loaded.MinNotice != config.MinNotice || loaded.MaxFuture != config.MaxFuture {
@@ -2291,6 +2415,38 @@ func TestBookingRepositorySavesAndLoadsEventConfig(t *testing.T) {
 	}
 	if loaded.Paid || loaded.PriceCents != 0 || loaded.Currency != "" || loaded.PaymentTTL != 0 {
 		t.Fatalf("paid fields = %#v, want zero-value free event", loaded)
+	}
+}
+
+func TestBookingRepositoryCreateEventConfigRejectsExistingSlugWithoutOverwrite(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	first := validEventConfig()
+	first.PageSlug = "sales"
+	first.HostUserUID = "host_a"
+	if err := repo.CreateEventConfig(first); err != nil {
+		t.Fatalf("CreateEventConfig first returned error: %v", err)
+	}
+	duplicate := first
+	duplicate.HostUserUID = "host_b"
+	duplicate.Name = "Replacement"
+	err = repo.CreateEventConfig(duplicate)
+	assertErrorContains(t, err, "event slug already exists")
+
+	loaded, err := repo.LoadEventConfigByPageSlug("sales", first.Slug)
+	if err != nil {
+		t.Fatalf("LoadEventConfigByPageSlug returned error: %v", err)
+	}
+	if loaded.HostUserUID != "host_a" || loaded.Name != first.Name {
+		t.Fatalf("loaded config = %#v, existing event was overwritten", loaded)
 	}
 }
 

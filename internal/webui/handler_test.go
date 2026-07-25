@@ -147,8 +147,61 @@ func TestBuildWorkspaceScheduledWeekUsesDateTimezone(t *testing.T) {
 	}
 }
 
+func TestPersistedBookingTimesUseEventTimezone(t *testing.T) {
+	location, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation returned error: %v", err)
+	}
+	config := validEventConfig()
+	config.Timezone = location.String()
+	start := time.Date(2026, time.July, 14, 3, 0, 0, 0, time.UTC)
+	saved := booking.Booking{
+		UID:           "uid_1",
+		ManageToken:   "manage_token",
+		PageSlug:      "sales",
+		EventSlug:     "intro-call",
+		CustomerName:  "Ada Lovelace",
+		Status:        booking.BookingStatusConfirmed,
+		PaymentStatus: booking.PaymentStatusNone,
+		Start:         start,
+		End:           start.Add(30 * time.Minute),
+	}
+	repo := &fakeRepository{events: []booking.EventConfig{config}, bookings: []booking.Booking{saved}}
+
+	workspace, err := BuildWorkspace(repo, "sales", start.In(location), start.Add(-time.Hour))
+	if err != nil {
+		t.Fatalf("BuildWorkspace returned error: %v", err)
+	}
+	if len(workspace.Scheduled) != 1 || workspace.Scheduled[0].Time != "2026-07-13 23:00-23:30" {
+		t.Fatalf("scheduled = %#v, want New York time", workspace.Scheduled)
+	}
+	detail, err := BuildBookingDetail(repo, "sales", "uid_1")
+	if err != nil {
+		t.Fatalf("BuildBookingDetail returned error: %v", err)
+	}
+	if detail.Time != "2026-07-13 23:00-23:30" {
+		t.Fatalf("detail time = %q, want New York time", detail.Time)
+	}
+
+	success := NewBookingSuccess(saved, config)
+	if success.Start != "2026-07-13 23:00" || success.End != "23:30" {
+		t.Fatalf("success time = %q-%q, want New York time", success.Start, success.End)
+	}
+	manage := NewBookingCancelPage(saved, "manage_token", false)
+	manage.ApplyPublicContext(saved, config, "", "")
+	if manage.Start != "2026-07-13 23:00" || manage.End != "23:30" {
+		t.Fatalf("manage time = %q-%q, want New York time", manage.Start, manage.End)
+	}
+	reschedule := NewBookingReschedulePage(saved, "manage_token", config, start, nil, nil, false)
+	if reschedule.CurrentStart != "2026-07-13 23:00" || reschedule.CurrentEnd != "23:30" || reschedule.Date != "2026-07-13" {
+		t.Fatalf("reschedule time = %q-%q, want New York time", reschedule.CurrentStart, reschedule.CurrentEnd)
+	}
+}
+
 func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	now := time.Now().UTC()
+	bookingDate := futureBookingMonday(t)
+	dateQuery := bookingDate.Format("2006-01-02")
 	repo := &fakeRepository{
 		events: []booking.EventConfig{paidEventConfig()},
 		bookings: []booking.Booking{{
@@ -179,7 +232,7 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	handler := NewHandler(repo)
 
 	workspaceRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(workspaceRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date=2026-06-29", nil))
+	handler.ServeHTTP(workspaceRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace?date="+dateQuery, nil))
 	if workspaceRecorder.Code != http.StatusOK {
 		t.Fatalf("workspace status = %d, body %s", workspaceRecorder.Code, workspaceRecorder.Body.String())
 	}
@@ -199,6 +252,9 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	if strings.Contains(workspaceRecorder.Body.String(), "/pages/sales/events/intro-call/slots") || !strings.Contains(workspaceRecorder.Body.String(), `href="/pages/sales/events/intro-call"`) {
 		t.Fatalf("workspace event link is wrong: %s", workspaceRecorder.Body.String())
 	}
+	if !strings.Contains(workspaceRecorder.Body.String(), `value="http://example.com/pages/sales/events/intro-call"`) {
+		t.Fatalf("workspace public URL is not shareable: %s", workspaceRecorder.Body.String())
+	}
 	if !strings.Contains(workspaceRecorder.Body.String(), `href="/app/pages/sales/workspace/bookings/uid_pending"`) || !strings.Contains(workspaceRecorder.Body.String(), "scheduled-row-link") {
 		t.Fatalf("workspace missing compact booking detail link: %s", workspaceRecorder.Body.String())
 	}
@@ -215,12 +271,12 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	if strings.Contains(workspaceRecorder.Body.String(), "manage_token") {
 		t.Fatalf("workspace exposes manage token: %s", workspaceRecorder.Body.String())
 	}
-	if !strings.Contains(workspaceRecorder.Body.String(), "Public booking URL") || !strings.Contains(workspaceRecorder.Body.String(), `value="/pages/sales/events/intro-call"`) {
+	if !strings.Contains(workspaceRecorder.Body.String(), "Public booking URL") || !strings.Contains(workspaceRecorder.Body.String(), `value="http://example.com/pages/sales/events/intro-call"`) {
 		t.Fatalf("workspace missing copyable public URL: %s", workspaceRecorder.Body.String())
 	}
 
 	previewRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(previewRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace/preview?date=2026-06-29", nil))
+	handler.ServeHTTP(previewRecorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace/preview?date="+dateQuery, nil))
 	if previewRecorder.Code != http.StatusOK {
 		t.Fatalf("preview status = %d, body %s", previewRecorder.Code, previewRecorder.Body.String())
 	}
@@ -709,7 +765,7 @@ func TestBuildBookingDetailIncludesCustomerGuestsStatusAndActions(t *testing.T) 
 	if page.CustomerName != "Ada Lovelace" || page.CustomerEmail != "ada@example.com" || page.CustomerPhone != "+48123456789" || page.Notes != "Discuss scope." {
 		t.Fatalf("customer detail = %#v", page)
 	}
-	if page.Event != "Paid Sales Intro" || page.StatusLabel != "Pending hold" || page.PaymentStatusLabel != "Reference submitted, waiting for host confirmation" || page.PaymentExpiry != "2026-01-11 09:00" || page.PaymentReference != "transfer ABC-123" || page.PaymentInstructions != "Send a bank transfer to ACME before the hold expires." || page.CreatedAt != "2026-01-11 08:30" {
+	if page.Event != "Paid Sales Intro" || page.Location != "Room 4 or https://meet.example.com/intro" || page.StatusLabel != "Pending hold" || page.PaymentStatusLabel != "Reference submitted, waiting for host confirmation" || page.PaymentExpiry != "2026-01-11 09:00" || page.PaymentReference != "transfer ABC-123" || page.PaymentInstructions != "Send a bank transfer to ACME before the hold expires." || page.CreatedAt != "2026-01-11 08:30" {
 		t.Fatalf("booking detail = %#v", page)
 	}
 	if len(page.Guests) != 1 || page.Guests[0].Email != "grace@example.com" || page.Guests[0].Status != booking.BookingGuestStatusInvited {
@@ -808,6 +864,39 @@ func TestWorkspaceCancelActionIsPageScoped(t *testing.T) {
 	}
 }
 
+func TestWorkspaceCancelGETConfirmsWithoutCancelling(t *testing.T) {
+	start := time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC)
+	repo := &fakeRepository{
+		events: []booking.EventConfig{validEventConfig()},
+		bookings: []booking.Booking{{
+			UID:           "uid_1",
+			PageSlug:      "sales",
+			EventSlug:     "intro-call",
+			CustomerName:  "Ada Lovelace",
+			CustomerEmail: "ada@example.com",
+			Status:        booking.BookingStatusConfirmed,
+			PaymentStatus: booking.PaymentStatusNone,
+			Start:         start,
+			End:           start.Add(30 * time.Minute),
+		}},
+	}
+	recorder := httptest.NewRecorder()
+
+	NewHandler(repo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/app/pages/sales/workspace/bookings/uid_1/cancel", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	for _, want := range []string{"Cancel this booking?", "Ada Lovelace", "Confirm cancellation", "Keep booking"} {
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Fatalf("confirmation page missing %q: %s", want, recorder.Body.String())
+		}
+	}
+	if repo.bookings[0].Status == booking.BookingStatusCancelled {
+		t.Fatalf("GET cancelled booking: %#v", repo.bookings[0])
+	}
+}
+
 func TestWorkspaceCancelSendsHostNotification(t *testing.T) {
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	repo := &fakeRepository{
@@ -835,8 +924,14 @@ func TestWorkspaceCancelSendsHostNotification(t *testing.T) {
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	if len(sender.messages) != 1 || sender.messages[0].To[0] != "host@example.com" || !strings.Contains(sender.messages[0].TextBody, "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1") {
-		t.Fatalf("messages = %#v, want host cancellation", sender.messages)
+	if len(sender.messages) != 2 {
+		t.Fatalf("messages = %#v, want customer and host cancellation", sender.messages)
+	}
+	if sender.messages[0].To[0] != "ada@example.com" || !strings.Contains(sender.messages[0].TextBody, "cancelled") {
+		t.Fatalf("customer cancellation = %#v", sender.messages[0])
+	}
+	if sender.messages[1].To[0] != "host@example.com" || !strings.Contains(sender.messages[1].TextBody, "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1") {
+		t.Fatalf("host cancellation = %#v", sender.messages[1])
 	}
 }
 
@@ -899,15 +994,19 @@ func TestWorkspaceManualConfirmAfterExpiryFailsClearly(t *testing.T) {
 }
 
 func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T) {
+	config := validEventConfig()
+	config.Location = "Room 4 or https://meet.example.com/intro"
+	config.PaymentInstructions = "This stale payment copy must stay hidden."
 	repo := &fakeRepository{
-		events:     []booking.EventConfig{validEventConfig()},
+		events:     []booking.EventConfig{config},
 		pages:      []auth.ManagedPage{{Slug: "sales", Name: "Sales Team"}},
 		hostEmails: map[string]string{"host_a": "host@example.com"},
 	}
 	handler := NewPublicBookingHandler(repo, nil)
 	recorder := httptest.NewRecorder()
+	bookingDate := futureBookingMonday(t).Format("2006-01-02")
 
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?view=month&date=2026-06-29", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?view=month&date="+bookingDate, nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
@@ -916,7 +1015,7 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	if strings.Contains(body, `type="date"`) || strings.Contains(body, "Show slots") {
 		t.Fatalf("booking page still exposes date picker form: %s", body)
 	}
-	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team.", "Choose an available time for Sales Intro.", "All available times are shown in Europe/Warsaw.", "Use the manage link in your confirmation email to cancel or reschedule while the booking is active.", "Your booking details are shared with the host for scheduling and notifications.", "Questions? Contact host@example.com.", "Choose a time that works for you.", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
+	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team", "booking-facts", "Duration", "30 min", "Timezone", "Europe/Warsaw", "booking-guidance", "What happens next", "After you submit, you will see a confirmation page and receive the manage link by email.", "Your details are shared with the host only for scheduling and notifications.", "booking-support", `class="booking-contact"`, "Questions? Contact host@example.com.", "Use the manage link in your confirmation email to cancel or reschedule while the booking is active.", "Choose a time that works for you.", "Choose a date", "Choose a time", "slot-state-selected", "Selected", "Final step", "Your details", "We will send the booking update and manage link to your email.", "Choose another time", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("booking page missing %q: %s", want, body)
 		}
@@ -934,18 +1033,56 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 			t.Fatalf("booking page contains non-progressive markup %q: %s", notWant, body)
 		}
 	}
-	for _, notWant := range []string{"Payment required", "No payment is required", "Paid bookings are held", "payment deadline"} {
-		if strings.Contains(body, notWant) {
-			t.Fatalf("free booking page contains payment copy %q: %s", notWant, body)
-		}
+	if strings.Contains(strings.ToLower(body), "payment") {
+		t.Fatalf("free booking page contains payment copy: %s", body)
 	}
 	for _, want := range []string{`name="customer_name"`, `name="customer_email"`, `type="submit"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("booking page missing fallback form field %q: %s", want, body)
 		}
 	}
-	if !strings.Contains(body, "Month") || !strings.Contains(body, "Week") || !strings.Contains(body, "month-grid") || !strings.Contains(body, "Available hours") {
+	if !strings.Contains(body, "Month") || !strings.Contains(body, "Week") || !strings.Contains(body, "month-grid") || !strings.Contains(body, "Choose a time") {
 		t.Fatalf("booking page missing calendar: %s", body)
+	}
+}
+
+func TestBuildBookingPageIncludesEventLocation(t *testing.T) {
+	config := validEventConfig()
+	config.Location = "Room 4 or https://meet.example.com/intro"
+	repo := &fakeRepository{events: []booking.EventConfig{config}}
+
+	page, err := BuildBookingPage(repo, "sales", "intro-call", futureBookingMonday(t), "month", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("BuildBookingPage returned error: %v", err)
+	}
+	if page.Location != config.Location {
+		t.Fatalf("Location = %q, want %q", page.Location, config.Location)
+	}
+}
+
+func TestBookingViewModelsIncludeEventLocation(t *testing.T) {
+	config := validEventConfig()
+	config.Location = "Room 4 or https://meet.example.com/intro"
+	saved := booking.Booking{
+		UID:           "uid_1",
+		ManageToken:   "manage_token",
+		PageSlug:      "sales",
+		EventSlug:     "intro-call",
+		CustomerName:  "Ada Lovelace",
+		Status:        booking.BookingStatusConfirmed,
+		PaymentStatus: booking.PaymentStatusNone,
+		Start:         time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC),
+		End:           time.Date(2026, time.January, 12, 9, 30, 0, 0, time.UTC),
+	}
+
+	success := NewBookingSuccess(saved, config)
+	manage := NewBookingCancelPage(saved, saved.ManageToken, false)
+	manage.ApplyPublicContext(saved, config, "", "")
+	reschedule := NewBookingReschedulePage(saved, saved.ManageToken, config, saved.Start, nil, nil, false)
+	form := NewEventForm(config)
+
+	if success.Location != config.Location || manage.Location != config.Location || reschedule.Location != config.Location || form.Location != config.Location {
+		t.Fatalf("locations = success:%q manage:%q reschedule:%q form:%q, want %q", success.Location, manage.Location, reschedule.Location, form.Location, config.Location)
 	}
 }
 
@@ -961,7 +1098,7 @@ func TestPublicBookingPageUsesDefaultSupportCopyWithoutHostEmail(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Choose an available time for Sales Intro.", "After you submit, you will see a confirmation page and receive the manage link by email.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
+	for _, want := range []string{"What happens next", "After you submit, you will see a confirmation page and receive the manage link by email.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("booking page missing %q: %s", want, recorder.Body.String())
 		}
@@ -977,7 +1114,7 @@ func TestPublicPaidBookingPageShowsManualPaymentCopy(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Payment required: 50.00 PLN", "Payment is manual and host-confirmed", "Use Manage booking to share the requested payment reference or note", "Submitting this form holds the selected time while you complete manual payment", "Use Manage booking afterward to add your payment reference or note", "host confirms payment before the booking is fully confirmed", "Payment instructions", "Send a bank transfer to ACME before the hold expires.", "Hold this time"} {
+	for _, want := range []string{"Payment required: 50.00 PLN", "paid-booking-steps", "How payment works", "Choose a time and submit your details to hold it.", "Follow the host's instructions and add your payment reference in Manage booking.", "The host verifies payment and confirms the booking.", "Submitting creates a temporary hold.", "Complete payment, add your reference in Manage booking", "Payment instructions", "Send a bank transfer to ACME before the hold expires.", "Hold time for payment"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("paid booking page missing %q: %s", want, recorder.Body.String())
 		}
@@ -1058,7 +1195,7 @@ func TestPublicBookingFormTakenSlotRendersBookingPageConflictAndPreservesFields(
 		saveErr: fmt.Errorf("booking overlaps existing booking"),
 	}
 	form := url.Values{}
-	form.Set("start_at", "2026-06-29T09:00:00+02:00")
+	form.Set("start_at", futureBookingMonday(t).Add(9*time.Hour).Format(time.RFC3339))
 	form.Set("customer_name", "Ada Lovelace")
 	form.Set("customer_email", "ada@example.com")
 	form.Set("customer_notes", "Keep me posted")
@@ -1113,19 +1250,20 @@ func TestPublicBookingWeekStartsMondayAndUsesCompactSlots(t *testing.T) {
 	repo := &fakeRepository{events: []booking.EventConfig{validEventConfig()}}
 	handler := NewPublicBookingHandler(repo, nil)
 	recorder := httptest.NewRecorder()
+	bookingDate := futureBookingMonday(t)
 
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date=2026-07-01", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date="+bookingDate.Format("2006-01-02"), nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
 	body := recorder.Body.String()
-	firstMonday := strings.Index(body, "<h3>Mon <span>29</span></h3>")
-	firstSunday := strings.Index(body, "<h3>Sun <span>5</span></h3>")
+	firstMonday := strings.Index(body, fmt.Sprintf("<h3>Mon <span>%d</span></h3>", bookingDate.Day()))
+	firstSunday := strings.Index(body, fmt.Sprintf("<h3>Sun <span>%d</span></h3>", bookingDate.AddDate(0, 0, 6).Day()))
 	if firstMonday < 0 || firstSunday < 0 || firstMonday > firstSunday {
 		t.Fatalf("week calendar is not Monday-first: %s", body)
 	}
-	for _, want := range []string{"Previous week", "Next week", "compact-slot", "09:00"} {
+	for _, want := range []string{"Previous week", "Next week", "compact-slot", "compact-slot-state", "Selected", "09:00"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("week calendar missing %q: %s", want, body)
 		}
@@ -1138,6 +1276,7 @@ func TestPublicBookingWeekStartsMondayAndUsesCompactSlots(t *testing.T) {
 func TestPublicBookingCalendarPartials(t *testing.T) {
 	repo := &fakeRepository{events: []booking.EventConfig{validEventConfig()}}
 	handler := NewPublicBookingHandler(repo, nil)
+	bookingDate := futureBookingMonday(t).Format("2006-01-02")
 
 	month := httptest.NewRecorder()
 	handler.ServeHTTP(month, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-month?date=2026-06-29", nil))
@@ -1149,12 +1288,43 @@ func TestPublicBookingCalendarPartials(t *testing.T) {
 	}
 
 	week := httptest.NewRecorder()
-	handler.ServeHTTP(week, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date=2026-06-29", nil))
+	handler.ServeHTTP(week, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/calendar-week?date="+bookingDate, nil))
 	if week.Code != http.StatusOK {
 		t.Fatalf("week status = %d, body %s", week.Code, week.Body.String())
 	}
 	if strings.Contains(week.Body.String(), "<!doctype html>") || !strings.Contains(week.Body.String(), "week-grid") || !strings.Contains(week.Body.String(), "09:00") {
 		t.Fatalf("week partial = %s", week.Body.String())
+	}
+}
+
+func TestPublicBookingDateOnlyQueriesUseEventTimezone(t *testing.T) {
+	location, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation returned error: %v", err)
+	}
+	date := time.Now().In(location).AddDate(0, 0, 14)
+	for date.Weekday() != time.Monday {
+		date = date.AddDate(0, 0, 1)
+	}
+	dateText := date.Format("2006-01-02")
+	config := validEventConfig()
+	config.Timezone = location.String()
+	repo := &fakeRepository{events: []booking.EventConfig{config}}
+	handler := NewPublicBookingHandler(repo, nil)
+
+	for _, path := range []string{
+		"/pages/sales/events/intro-call?date=" + dateText,
+		"/pages/sales/events/intro-call/calendar-week?date=" + dateText,
+		"/pages/sales/events/intro-call/booking-slots?date=" + dateText,
+	} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, body %s", path, recorder.Code, recorder.Body.String())
+		}
+		if !strings.Contains(recorder.Body.String(), "09:00") {
+			t.Fatalf("GET %s missing Monday slots in New York: %s", path, recorder.Body.String())
+		}
 	}
 }
 
@@ -1205,7 +1375,9 @@ func TestHandlerCreatesEventConfigAndRedirects(t *testing.T) {
 	repo := &fakeRepository{}
 	handler := NewHandler(repo)
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/app/pages/sales/workspace/events", strings.NewReader(validEventForm().Encode()))
+	form := validEventForm()
+	form.Set("location", "Room 4 or https://meet.example.com/intro")
+	request := httptest.NewRequest(http.MethodPost, "/app/pages/sales/workspace/events", strings.NewReader(form.Encode()))
 	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.CurrentUser{UID: "host_current"}))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
@@ -1221,7 +1393,7 @@ func TestHandlerCreatesEventConfigAndRedirects(t *testing.T) {
 		t.Fatalf("saved %d events, want 1", len(repo.events))
 	}
 	saved := repo.events[0]
-	if saved.PageSlug != "sales" || saved.Slug != "demo-event" || saved.HostUserUID != "host_current" || len(saved.Availability) != 1 {
+	if saved.PageSlug != "sales" || saved.Slug != "demo-event" || saved.HostUserUID != "host_current" || saved.Location != "Room 4 or https://meet.example.com/intro" || len(saved.Availability) != 1 {
 		t.Fatalf("saved config = %#v", saved)
 	}
 }
@@ -1272,6 +1444,48 @@ func TestHandlerEditLoadsAndUpdatesPaidFields(t *testing.T) {
 	}
 	if saved.Slug != "intro-call" || !saved.Paid || saved.PriceCents != 5000 || saved.Currency != "EUR" || saved.PaymentTTL != 30*time.Minute || saved.PaymentInstructions != "New bank transfer instructions" || saved.Name != "Paid Intro" {
 		t.Fatalf("saved paid config = %#v", saved)
+	}
+}
+
+func TestHandlerEditPreservesExistingHost(t *testing.T) {
+	config := validEventConfig()
+	config.HostUserUID = "original_host"
+	repo := &fakeRepository{events: []booking.EventConfig{config}}
+	form := validEventForm()
+	request := httptest.NewRequest(http.MethodPost, "/app/pages/sales/workspace/events/intro-call", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.CurrentUser{UID: "editing_user"}))
+	recorder := httptest.NewRecorder()
+
+	NewHandler(repo).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	if repo.events[0].HostUserUID != "original_host" {
+		t.Fatalf("HostUserUID = %q, want original_host", repo.events[0].HostUserUID)
+	}
+}
+
+func TestHandlerCreateExistingSlugReturnsConflictWithoutOverwrite(t *testing.T) {
+	existing := validEventConfig()
+	repo := &fakeRepository{events: []booking.EventConfig{existing}}
+	form := validEventForm()
+	form.Set("name", "Intro Call")
+	request := httptest.NewRequest(http.MethodPost, "/app/pages/sales/workspace/events", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	NewHandler(repo).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusConflict, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), "event slug already exists") {
+		t.Fatalf("body missing friendly conflict: %s", recorder.Body.String())
+	}
+	if len(repo.events) != 1 || repo.events[0].Name != existing.Name || repo.events[0].HostUserUID != existing.HostUserUID {
+		t.Fatalf("events = %#v, existing event was overwritten", repo.events)
 	}
 }
 
@@ -1800,6 +2014,16 @@ func (r *fakeRepository) SaveEventConfig(config booking.EventConfig) error {
 	return nil
 }
 
+func (r *fakeRepository) CreateEventConfig(config booking.EventConfig) error {
+	for _, existing := range r.events {
+		if existing.PageSlug == config.PageSlug && existing.Slug == config.Slug {
+			return fmt.Errorf("event slug already exists")
+		}
+	}
+	r.events = append(r.events, config)
+	return nil
+}
+
 func (r *fakeRepository) SaveCalendarSource(source calendar.Source) (calendar.Source, error) {
 	if strings.TrimSpace(source.HostUserUID) == "" {
 		source.HostUserUID = "system"
@@ -1889,6 +2113,20 @@ func testRecurringICal(start time.Time) string {
 	return "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:busy-recurring\nSUMMARY:Busy\nDTSTART:" + start.UTC().Format("20060102T150405Z") + "\nDTEND:" + end.UTC().Format("20060102T150405Z") + "\nRRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\nEND:VCALENDAR\n"
 }
 
+func futureBookingMonday(t *testing.T) time.Time {
+	t.Helper()
+	location, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatalf("LoadLocation returned error: %v", err)
+	}
+
+	date := time.Now().In(location).AddDate(0, 0, 14)
+	for date.Weekday() != time.Monday {
+		date = date.AddDate(0, 0, 1)
+	}
+	return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, location)
+}
+
 type errEventNotFound struct{}
 
 func (errEventNotFound) Error() string { return "event config not found" }
@@ -1909,6 +2147,7 @@ func validEventConfig() booking.EventConfig {
 func paidEventConfig() booking.EventConfig {
 	config := validEventConfig()
 	config.Name = "Paid Sales Intro"
+	config.Location = "Room 4 or https://meet.example.com/intro"
 	config.Paid = true
 	config.PriceCents = 5000
 	config.Currency = "PLN"

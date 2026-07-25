@@ -1,6 +1,10 @@
 services:
   gomeet:
-    build: .
+    build:
+      context: .
+      args:
+        VERSION: ${GOMEET_VERSION:-development}
+        COMMIT: ${GOMEET_COMMIT:-unknown}
     image: gomeet:local
     restart: unless-stopped
     environment:

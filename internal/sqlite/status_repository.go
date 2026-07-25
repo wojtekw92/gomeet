@@ -10,7 +10,7 @@ import (
 	"gomeet/internal/email"
 )
 
-const latestMigrationVersion = 21
+const latestMigrationVersion = 22
 
 func (r BookingRepository) CheckDatabase() error {
 	if err := r.db.Ping(); err != nil {

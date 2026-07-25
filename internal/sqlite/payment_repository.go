@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -20,11 +21,22 @@ func (r BookingRepository) ConfirmPaidBooking(providerID string, paidAt time.Tim
 		return booking.Booking{}, fmt.Errorf("paid_at is required")
 	}
 
-	tx, err := r.db.Begin()
+	ctx := context.Background()
+	conn, err := r.db.Conn(ctx)
 	if err != nil {
+		return booking.Booking{}, fmt.Errorf("open confirm paid booking connection: %w", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		return booking.Booking{}, fmt.Errorf("begin confirm paid booking transaction: %w", err)
 	}
-	defer tx.Rollback()
+	committed := false
+	defer func() {
+		if !committed {
+			conn.ExecContext(ctx, `ROLLBACK`)
+		}
+	}()
+	tx := immediateTransaction{conn: conn, ctx: ctx}
 	bookingID, _, err := paymentEventBookingByProvider(tx, providerID)
 	if err == nil {
 		if err := insertPaymentEvent(tx, bookingID, providerID, booking.PaymentEventConfirmAttempt, "manual payment confirmation attempted", actorUID, actorEmail, paidAt); err != nil {
@@ -62,9 +74,10 @@ func (r BookingRepository) ConfirmPaidBooking(providerID string, paidAt time.Tim
 					if err := insertPaymentEvent(tx, bookingID, providerID, booking.PaymentEventConfirmFailure, "booking payment hold expired", actorUID, actorEmail, paidAt); err != nil {
 						return booking.Booking{}, err
 					}
-					if err := tx.Commit(); err != nil {
+					if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
 						return booking.Booking{}, fmt.Errorf("commit confirm paid booking failure event: %w", err)
 					}
+					committed = true
 				}
 				return booking.Booking{}, fmt.Errorf("booking payment hold expired")
 			}
@@ -73,9 +86,10 @@ func (r BookingRepository) ConfirmPaidBooking(providerID string, paidAt time.Tim
 			if err := insertPaymentEvent(tx, bookingID, providerID, booking.PaymentEventConfirmFailure, "booking not found", actorUID, actorEmail, paidAt); err != nil {
 				return booking.Booking{}, err
 			}
-			if err := tx.Commit(); err != nil {
+			if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
 				return booking.Booking{}, fmt.Errorf("commit confirm paid booking failure event: %w", err)
 			}
+			committed = true
 		}
 		return booking.Booking{}, fmt.Errorf("booking not found")
 	}
@@ -97,14 +111,15 @@ func (r BookingRepository) ConfirmPaidBooking(providerID string, paidAt time.Tim
 	if err != nil {
 		return booking.Booking{}, err
 	}
-	confirmed.Guests, err = loadBookingGuests(tx, confirmed.UID)
+	confirmed.Guests, err = loadBookingGuestsContext(ctx, conn, confirmed.UID)
 	if err != nil {
 		return booking.Booking{}, err
 	}
 
-	if err := tx.Commit(); err != nil {
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
 		return booking.Booking{}, fmt.Errorf("commit confirm paid booking transaction: %w", err)
 	}
+	committed = true
 
 	return confirmed, nil
 }
@@ -282,7 +297,7 @@ func (r BookingRepository) LoadPaymentEventsForBooking(bookingUID string) ([]boo
 	return events, nil
 }
 
-func paymentEventBookingByProvider(tx *sql.Tx, providerID string) (int64, string, error) {
+func paymentEventBookingByProvider(tx sqlRunner, providerID string) (int64, string, error) {
 	var bookingID int64
 	var bookingUID string
 	err := tx.QueryRow(`SELECT id, uid FROM bookings WHERE payment_provider_id = ?`, providerID).Scan(&bookingID, &bookingUID)
@@ -302,7 +317,7 @@ func paymentEventBookingByUID(tx *sql.Tx, uid string) (int64, string, error) {
 	return bookingID, providerID, nil
 }
 
-func insertPaymentEvent(tx *sql.Tx, bookingID int64, providerID, eventType, message, actorUID, actorEmail string, createdAt time.Time) error {
+func insertPaymentEvent(tx sqlRunner, bookingID int64, providerID, eventType, message, actorUID, actorEmail string, createdAt time.Time) error {
 	if createdAt.IsZero() {
 		createdAt = time.Now().UTC()
 	}

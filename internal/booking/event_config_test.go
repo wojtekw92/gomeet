@@ -1,6 +1,7 @@
 package booking
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -141,6 +142,19 @@ func TestEventConfigRequiresTimezone(t *testing.T) {
 	if err == nil {
 		t.Fatalf("got nil error, want timezone error")
 	}
+}
+
+func TestEventConfigRejectsLocationOverLimit(t *testing.T) {
+	config := validEventConfig()
+	config.Location = strings.Repeat("x", 500)
+	if _, err := config.SlotRequest(time.Now(), time.Now()); err != nil {
+		t.Fatalf("SlotRequest rejected 500-character location: %v", err)
+	}
+
+	config.Location = strings.Repeat("x", 501)
+
+	_, err := config.SlotRequest(time.Now(), time.Now())
+	assertErrorContains(t, err, "event location must not exceed 500 characters")
 }
 
 func validEventConfig() EventConfig {

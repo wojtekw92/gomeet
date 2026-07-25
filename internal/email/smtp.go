@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net"
@@ -64,20 +65,24 @@ func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 		return err
 	}
 
-	from := strings.TrimSpace(msg.From)
-	if from == "" {
-		from = s.config.From
+	fromHeader := strings.TrimSpace(msg.From)
+	if fromHeader == "" {
+		fromHeader = strings.TrimSpace(s.config.From)
 	}
-	if _, err := mail.ParseAddress(from); err != nil {
+	from, err := mail.ParseAddress(fromHeader)
+	if err != nil {
 		return fmt.Errorf("parse message from address: %w", err)
 	}
 	if len(msg.To) == 0 {
 		return fmt.Errorf("message recipient is required")
 	}
-	for _, to := range msg.To {
-		if _, err := mail.ParseAddress(to); err != nil {
+	recipients := make([]string, len(msg.To))
+	for i, to := range msg.To {
+		address, err := mail.ParseAddress(to)
+		if err != nil {
 			return fmt.Errorf("parse message recipient address: %w", err)
 		}
+		recipients[i] = address.Address
 	}
 	if strings.TrimSpace(msg.Subject) == "" {
 		return fmt.Errorf("message subject is required")
@@ -86,7 +91,7 @@ func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 		return fmt.Errorf("message body is required")
 	}
 
-	raw, err := buildMIMEMessage(from, msg)
+	raw, err := buildMIMEMessage(fromHeader, msg)
 	if err != nil {
 		return err
 	}
@@ -97,7 +102,7 @@ func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 		auth = smtp.PlainAuth("", s.config.Username, s.config.Password, s.config.Host)
 	}
 
-	if err := sendSMTP(ctx, addr, s.config.Host, auth, from, msg.To, raw); err != nil {
+	if err := sendSMTP(ctx, addr, s.config.Host, auth, from.Address, recipients, raw); err != nil {
 		return fmt.Errorf("send smtp message: %w", err)
 	}
 
@@ -199,6 +204,10 @@ func checkSMTPContext(ctx context.Context, conn net.Conn, deadline time.Time) er
 func smtpError(ctx context.Context, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
+	}
+	var netErr net.Error
+	if _, hasDeadline := ctx.Deadline(); hasDeadline && errors.As(err, &netErr) && netErr.Timeout() {
+		return context.DeadlineExceeded
 	}
 	return err
 }

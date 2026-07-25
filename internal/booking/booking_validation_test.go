@@ -1,9 +1,51 @@
 package booking
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestValidateBookingInputAcceptsValidInput(t *testing.T) {
+	err := ValidateBookingInput(
+		" Ada Lovelace ",
+		" ada@example.com ",
+		" +48123123123 ",
+		" Please cover the project scope. ",
+		[]string{" grace@example.com "},
+	)
+	if err != nil {
+		t.Fatalf("ValidateBookingInput returned error: %v", err)
+	}
+}
+
+func TestValidateBookingInputRejectsInvalidInput(t *testing.T) {
+	tests := []struct {
+		name          string
+		customerName  string
+		customerEmail string
+		customerPhone string
+		customerNotes string
+		guestEmails   []string
+		want          string
+	}{
+		{name: "long name", customerName: strings.Repeat("a", maxCustomerNameLength+1), customerEmail: "ada@example.com", want: "customer name must be at most 200 characters"},
+		{name: "long email", customerName: "Ada", customerEmail: strings.Repeat("a", maxEmailLength) + "@example.com", want: "customer email must be at most 254 characters"},
+		{name: "invalid email", customerName: "Ada", customerEmail: "not-an-email", want: "customer email must be a valid email address"},
+		{name: "long phone", customerName: "Ada", customerEmail: "ada@example.com", customerPhone: strings.Repeat("1", maxCustomerPhoneLength+1), want: "customer phone must be at most 50 characters"},
+		{name: "long notes", customerName: "Ada", customerEmail: "ada@example.com", customerNotes: strings.Repeat("a", maxCustomerNotesLength+1), want: "customer notes must be at most 2000 characters"},
+		{name: "too many guests", customerName: "Ada", customerEmail: "ada@example.com", guestEmails: make([]string, maxGuestEmails+1), want: "guest emails must contain at most 10 addresses"},
+		{name: "long guest email", customerName: "Ada", customerEmail: "ada@example.com", guestEmails: []string{strings.Repeat("a", maxEmailLength) + "@example.com"}, want: "guest email 1 must be at most 254 characters"},
+		{name: "invalid guest email", customerName: "Ada", customerEmail: "ada@example.com", guestEmails: []string{"not-an-email"}, want: "guest email 1 must be a valid email address"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateBookingInput(tt.customerName, tt.customerEmail, tt.customerPhone, tt.customerNotes, tt.guestEmails)
+			assertErrorContains(t, err, tt.want)
+		})
+	}
+}
 
 func TestValidateBookingSlotAcceptsGeneratedSlot(t *testing.T) {
 	loc := mustLoadLocation(t, "Europe/Warsaw")

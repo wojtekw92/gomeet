@@ -455,7 +455,7 @@ func handlePublicReschedule(w http.ResponseWriter, r *http.Request, repo booking
 		return
 	}
 
-	date, err := bookingDateFromQuery(r, saved.Start)
+	date, err := bookingDateFromQuery(r, saved.Start, config.Timezone)
 	if err != nil {
 		http.Error(w, "invalid date", http.StatusBadRequest)
 		return
@@ -497,9 +497,13 @@ func parseRescheduleStart(r *http.Request) (time.Time, error) {
 	return startAt, nil
 }
 
-func bookingDateFromQuery(r *http.Request, fallback time.Time) (time.Time, error) {
+func bookingDateFromQuery(r *http.Request, fallback time.Time, timezone string) (time.Time, error) {
 	if dateText := strings.TrimSpace(r.URL.Query().Get("date")); dateText != "" {
-		return time.Parse("2006-01-02", dateText)
+		location, err := time.LoadLocation(timezone)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return time.ParseInLocation("2006-01-02", dateText, location)
 	}
 	return fallback, nil
 }

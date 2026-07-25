@@ -17,6 +17,7 @@ const defaultWorkspaceCalendarSourceName = "ical"
 type Repository interface {
 	ListEventConfigsByPageSlug(pageSlug string) ([]booking.EventConfig, error)
 	LoadEventConfigByPageSlug(pageSlug, eventSlug string) (booking.EventConfig, error)
+	CreateEventConfig(booking.EventConfig) error
 	SaveEventConfig(booking.EventConfig) error
 	BusyWindowsForHost(hostUserUID string, start, end time.Time) ([]booking.TimeRange, error)
 	ListBookingsForPage(pageSlug string, start, end time.Time) ([]booking.Booking, error)
@@ -115,6 +116,7 @@ type EventForm struct {
 	HostUserUID         string
 	Name                string
 	Description         string
+	Location            string
 	InviteeQuestion     string
 	InviteeDefault      string
 	Timezone            string
@@ -177,6 +179,7 @@ type BookingDetailPage struct {
 	UID                 string
 	Event               string
 	Time                string
+	Location            string
 	CustomerName        string
 	CustomerEmail       string
 	CustomerPhone       string
@@ -220,6 +223,7 @@ type BookingPage struct {
 	EventSlug           string
 	Name                string
 	Description         string
+	Location            string
 	Duration            string
 	Timezone            string
 	TimezoneCopy        string
@@ -326,6 +330,7 @@ type BookingSuccess struct {
 	Start               string
 	End                 string
 	Timezone            string
+	Location            string
 	Status              string
 	StatusLabel         string
 	PaymentStatus       string
@@ -352,6 +357,7 @@ type BookingCancelPage struct {
 	Start                     string
 	End                       string
 	Timezone                  string
+	Location                  string
 	Status                    string
 	StatusLabel               string
 	PaymentStatus             string
@@ -381,6 +387,7 @@ type BookingReschedulePage struct {
 	CurrentStart   string
 	CurrentEnd     string
 	Timezone       string
+	Location       string
 	ContextCopy    string
 	PolicyCopy     string
 	ContactCopy    string
@@ -547,9 +554,9 @@ func BuildWorkspaceForHostView(repo Repository, pageSlug string, date time.Time,
 	}
 	workspace.Onboarding = BuildWorkspaceOnboardingChecklist(pageSlug, configs, workspace.Calendar.Sources, launchBookings)
 	workspace.ReadinessTitle, workspace.ReadinessCopy = readinessSummary(workspace.Onboarding)
-	eventNames := make(map[string]string, len(configs))
+	eventConfigs := make(map[string]booking.EventConfig, len(configs))
 	for _, config := range configs {
-		eventNames[config.Slug] = config.Name
+		eventConfigs[config.Slug] = config
 	}
 	workspace.Scheduled = make([]ScheduledBooking, 0, len(bookings))
 	pendingHolds := make([]booking.Booking, 0)
@@ -560,14 +567,14 @@ func BuildWorkspaceForHostView(repo Repository, pageSlug string, date time.Time,
 		if isPendingPaymentHold(b) {
 			pendingHolds = append(pendingHolds, b)
 		}
-		workspace.Scheduled = append(workspace.Scheduled, scheduledBookingView(pageSlug, eventNames, b))
+		workspace.Scheduled = append(workspace.Scheduled, scheduledBookingView(pageSlug, eventConfigs, b))
 	}
 	sort.SliceStable(pendingHolds, func(i, j int) bool {
 		return pendingHolds[i].ExpiresAt.Before(pendingHolds[j].ExpiresAt)
 	})
 	workspace.PendingHolds = make([]ScheduledBooking, 0, len(pendingHolds))
 	for _, b := range pendingHolds {
-		workspace.PendingHolds = append(workspace.PendingHolds, scheduledBookingView(pageSlug, eventNames, b))
+		workspace.PendingHolds = append(workspace.PendingHolds, scheduledBookingView(pageSlug, eventConfigs, b))
 	}
 
 	return workspace, nil
@@ -651,8 +658,9 @@ func readinessSummary(items []OnboardingChecklistItem) (string, string) {
 	return "Ready to share", "The required launch checks are complete for this workspace."
 }
 
-func scheduledBookingView(pageSlug string, eventNames map[string]string, b booking.Booking) ScheduledBooking {
-	eventName := eventNames[b.EventSlug]
+func scheduledBookingView(pageSlug string, eventConfigs map[string]booking.EventConfig, b booking.Booking) ScheduledBooking {
+	config := eventConfigs[b.EventSlug]
+	eventName := config.Name
 	if eventName == "" {
 		eventName = b.EventSlug
 	}
@@ -665,11 +673,12 @@ func scheduledBookingView(pageSlug string, eventNames map[string]string, b booki
 	if hasPayment {
 		payment = bookingPaymentLabel(b, paymentExpiry)
 	}
+	start, end := formatBookingTimes(b.Start, b.End, config.Timezone)
 	return ScheduledBooking{
 		UID:              b.UID,
 		Customer:         b.CustomerName,
 		Event:            eventName,
-		Time:             b.Start.Format("2006-01-02 15:04") + "-" + b.End.Format("15:04"),
+		Time:             start + "-" + end,
 		Status:           b.Status,
 		StatusLabel:      bookingStatusLabel(b),
 		Payment:          payment,
@@ -848,9 +857,14 @@ func BuildBookingDetail(repo Repository, pageSlug, uid string) (BookingDetailPag
 
 	eventName := saved.EventSlug
 	paymentInstructions := ""
-	if config, err := repo.LoadEventConfigByPageSlug(pageSlug, saved.EventSlug); err == nil && strings.TrimSpace(config.Name) != "" {
-		eventName = config.Name
+	location := ""
+	config, configErr := repo.LoadEventConfigByPageSlug(pageSlug, saved.EventSlug)
+	if configErr == nil {
+		if strings.TrimSpace(config.Name) != "" {
+			eventName = config.Name
+		}
 		paymentInstructions = strings.TrimSpace(config.PaymentInstructions)
+		location = strings.TrimSpace(config.Location)
 	}
 	pagePath := "/app/pages/" + url.PathEscape(pageSlug) + "/workspace/bookings/" + url.PathEscape(saved.UID)
 	guests := make([]BookingGuestDetail, 0, len(saved.Guests))
@@ -882,11 +896,13 @@ func BuildBookingDetail(repo Repository, pageSlug, uid string) (BookingDetailPag
 	}
 
 	hasPayment := bookingHasPayment(saved)
+	start, end := formatBookingTimes(saved.Start, saved.End, config.Timezone)
 	return BookingDetailPage{
 		PageSlug:            pageSlug,
 		UID:                 saved.UID,
 		Event:               eventName,
-		Time:                saved.Start.Format("2006-01-02 15:04") + "-" + saved.End.Format("15:04"),
+		Time:                start + "-" + end,
+		Location:            location,
 		CustomerName:        saved.CustomerName,
 		CustomerEmail:       saved.CustomerEmail,
 		CustomerPhone:       fallbackString(strings.TrimSpace(saved.CustomerPhone), "-"),
@@ -1028,6 +1044,7 @@ func NewEventForm(config booking.EventConfig) EventForm {
 		HostUserUID:         config.HostUserUID,
 		Name:                config.Name,
 		Description:         config.Description,
+		Location:            config.Location,
 		InviteeQuestion:     config.InviteeQuestion,
 		InviteeDefault:      config.InviteeQuestionDefault,
 		Timezone:            config.Timezone,
@@ -1135,6 +1152,7 @@ func BuildBookingPage(repo PublicRepository, pageSlug, eventSlug string, date ti
 		EventSlug:           config.Slug,
 		Name:                config.Name,
 		Description:         eventDescription(config),
+		Location:            strings.TrimSpace(config.Location),
 		Duration:            formatDuration(config.Duration),
 		Timezone:            config.Timezone,
 		TimezoneCopy:        "All available times are shown in " + config.Timezone + ".",
@@ -1446,14 +1464,16 @@ func NewBookingSuccess(saved booking.Booking, config booking.EventConfig) Bookin
 	pendingPayment := saved.Status == booking.BookingStatusPending && saved.PaymentStatus == booking.PaymentStatusPending
 	hasPayment := bookingHasPayment(saved)
 	context := newPublicBookingContext(saved, config, "", "", hasPayment)
+	start, end := formatBookingTimes(saved.Start, saved.End, config.Timezone)
 	return BookingSuccess{
 		UID:                 saved.UID,
 		EventName:           context.EventName,
 		PageName:            context.PageName,
 		CustomerName:        saved.CustomerName,
-		Start:               saved.Start.Format("2006-01-02 15:04"),
-		End:                 saved.End.Format("15:04"),
+		Start:               start,
+		End:                 end,
 		Timezone:            context.Timezone,
+		Location:            context.Location,
 		Status:              saved.Status,
 		StatusLabel:         bookingStatusLabel(saved),
 		PaymentStatus:       saved.PaymentStatus,
@@ -1477,9 +1497,11 @@ func (success *BookingSuccess) ApplyPublicContext(saved booking.Booking, config 
 	success.EventName = context.EventName
 	success.PageName = context.PageName
 	success.Timezone = context.Timezone
+	success.Location = context.Location
 	success.ContextCopy = context.ContextCopy
 	success.PolicyCopy = context.PolicyCopy
 	success.ContactCopy = context.ContactCopy
+	success.Start, success.End = formatBookingTimes(saved.Start, saved.End, config.Timezone)
 }
 
 func bookingPaymentLabel(saved booking.Booking, expiry string) string {
@@ -1521,6 +1543,7 @@ func NewBookingCancelPage(saved booking.Booking, token string, cancelled bool) B
 		Start:                     saved.Start.Format("2006-01-02 15:04"),
 		End:                       saved.End.Format("15:04"),
 		Timezone:                  context.Timezone,
+		Location:                  context.Location,
 		Status:                    saved.Status,
 		StatusLabel:               bookingStatusLabel(saved),
 		PaymentStatus:             saved.PaymentStatus,
@@ -1547,26 +1570,34 @@ func (page *BookingCancelPage) ApplyPublicContext(saved booking.Booking, config 
 	page.EventName = context.EventName
 	page.PageName = context.PageName
 	page.Timezone = context.Timezone
+	page.Location = context.Location
 	page.ContextCopy = context.ContextCopy
 	page.PolicyCopy = context.PolicyCopy
 	page.ContactCopy = context.ContactCopy
+	page.Start, page.End = formatBookingTimes(saved.Start, saved.End, config.Timezone)
 }
 
 func NewBookingReschedulePage(saved booking.Booking, token string, config booking.EventConfig, date time.Time, slots []booking.Slot, err error, rescheduled bool) BookingReschedulePage {
 	context := newPublicBookingContext(saved, config, "", "", bookingHasPayment(saved))
+	currentStart, currentEnd := formatBookingTimes(saved.Start, saved.End, config.Timezone)
+	location := time.UTC
+	if loaded, loadErr := time.LoadLocation(config.Timezone); loadErr == nil {
+		location = loaded
+	}
 	page := BookingReschedulePage{
 		UID:            saved.UID,
 		Token:          token,
 		EventName:      context.EventName,
 		PageName:       context.PageName,
 		CustomerName:   saved.CustomerName,
-		CurrentStart:   saved.Start.Format("2006-01-02 15:04"),
-		CurrentEnd:     saved.End.Format("15:04"),
+		CurrentStart:   currentStart,
+		CurrentEnd:     currentEnd,
 		Timezone:       context.Timezone,
+		Location:       context.Location,
 		ContextCopy:    context.ContextCopy,
 		PolicyCopy:     context.PolicyCopy,
 		ContactCopy:    context.ContactCopy,
-		Date:           date.Format("2006-01-02"),
+		Date:           date.In(location).Format("2006-01-02"),
 		DateURL:        "/bookings/" + url.PathEscape(saved.UID) + "/reschedule",
 		RescheduleURL:  "/bookings/" + url.PathEscape(saved.UID) + "/reschedule?token=" + url.QueryEscape(token),
 		BookAnotherURL: publicEventURL(saved.PageSlug, saved.EventSlug),
@@ -1577,17 +1608,11 @@ func NewBookingReschedulePage(saved booking.Booking, token string, config bookin
 		page.Error = err.Error()
 		return page
 	}
-	loc := time.UTC
-	if config.Timezone != "" {
-		if loaded, loadErr := time.LoadLocation(config.Timezone); loadErr == nil {
-			loc = loaded
-		}
-	}
 	for _, slot := range slots {
 		page.Slots = append(page.Slots, SlotOption{
 			StartAt:  slot.Start.Format(time.RFC3339),
-			Label:    slot.Start.In(loc).Format("15:04"),
-			EndLabel: slot.End.In(loc).Format("15:04"),
+			Label:    slot.Start.In(location).Format("15:04"),
+			EndLabel: slot.End.In(location).Format("15:04"),
 		})
 	}
 	return page
@@ -1598,15 +1623,18 @@ func (page *BookingReschedulePage) ApplyPublicContext(saved booking.Booking, con
 	page.EventName = context.EventName
 	page.PageName = context.PageName
 	page.Timezone = context.Timezone
+	page.Location = context.Location
 	page.ContextCopy = context.ContextCopy
 	page.PolicyCopy = context.PolicyCopy
 	page.ContactCopy = context.ContactCopy
+	page.CurrentStart, page.CurrentEnd = formatBookingTimes(saved.Start, saved.End, config.Timezone)
 }
 
 type publicBookingContext struct {
 	EventName   string
 	PageName    string
 	Timezone    string
+	Location    string
 	ContextCopy string
 	PolicyCopy  string
 	ContactCopy string
@@ -1624,6 +1652,7 @@ func newPublicBookingContext(saved booking.Booking, config booking.EventConfig, 
 		EventName:   eventName,
 		PageName:    pageName,
 		Timezone:    timezone,
+		Location:    strings.TrimSpace(config.Location),
 		ContextCopy: publicBookingContextCopy(eventName, pageName),
 		PolicyCopy:  publicBookingPolicyCopy(hasPayment),
 		ContactCopy: publicContactCopy(hostEmail),
@@ -1707,6 +1736,14 @@ func formatTime(value time.Time) string {
 	}
 
 	return value.Format("2006-01-02 15:04")
+}
+
+func formatBookingTimes(start, end time.Time, timezone string) (string, string) {
+	location := start.Location()
+	if loaded, err := time.LoadLocation(strings.TrimSpace(timezone)); err == nil {
+		location = loaded
+	}
+	return start.In(location).Format("2006-01-02 15:04"), end.In(location).Format("15:04")
 }
 
 func minutesText(duration time.Duration) string {

@@ -45,11 +45,11 @@ func newWorkspaceHandler(repo Repository, calendarClient workspaceCalendarClient
 
 		switch action {
 		case "workspace", "preview":
-			handleWorkspace(w, r, repo, pageSlug, action == "preview")
+			handleWorkspace(w, r, repo, pageSlug, action == "preview", publicURL)
 		case "save-calendar":
-			handleWorkspaceSaveCalendar(w, r, repo, pageSlug)
+			handleWorkspaceSaveCalendar(w, r, repo, pageSlug, publicURL)
 		case "sync-calendar":
-			handleWorkspaceSyncCalendar(w, r, repo, calendarClient, pageSlug)
+			handleWorkspaceSyncCalendar(w, r, repo, calendarClient, pageSlug, publicURL)
 		case "booking-detail":
 			handleWorkspaceBookingDetail(w, r, repo, pageSlug, eventSlug)
 		case "cancel-booking":
@@ -76,8 +76,8 @@ func defaultWorkspaceCalendarClient() calendar.SourceClient {
 }
 
 func handleWorkspaceCancelBooking(w http.ResponseWriter, r *http.Request, repo Repository, notifier *email.Notifier, publicURL, pageSlug, uid string) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -91,13 +91,27 @@ func handleWorkspaceCancelBooking(w http.ResponseWriter, r *http.Request, repo R
 		http.NotFound(w, r)
 		return
 	}
+	if r.Method == http.MethodGet {
+		page, err := BuildBookingDetail(repo, pageSlug, uid)
+		if err != nil {
+			writePublicError(w, err)
+			return
+		}
+		if !page.CanCancel {
+			http.Redirect(w, r, page.BackURL, http.StatusSeeOther)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = WorkspaceCancelBookingPage(page).Render(r.Context(), w)
+		return
+	}
 	actorUID, actorEmail := currentUser(r.Context())
 	if err := repo.ForceCancelBooking(uid, actorUID, actorEmail); err != nil {
 		writePublicError(w, err)
 		return
 	}
 	if notifier != nil {
-		sendHostWorkspaceNotification(r.Context(), repo, notifier, saved, publicURL, notifier.SendHostBookingCancellation)
+		sendWorkspaceCancellationNotifications(r.Context(), repo, notifier, saved, publicURL)
 	}
 
 	http.Redirect(w, r, "/app/pages/"+url.PathEscape(pageSlug)+"/workspace/bookings/"+url.PathEscape(uid), http.StatusSeeOther)
@@ -169,7 +183,7 @@ func handleWorkspaceBookingDetail(w http.ResponseWriter, r *http.Request, repo R
 	_ = WorkspaceBookingDetailPage(page).Render(r.Context(), w)
 }
 
-func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug string, partial bool) {
+func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug string, partial bool, publicURL string) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -199,6 +213,7 @@ func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pa
 	if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
 		workspace.CanManageAdmin = user.IsAdmin
 	}
+	setWorkspacePublicURLs(&workspace, r, publicURL)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if partial {
@@ -209,7 +224,7 @@ func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pa
 	_ = WorkspacePage(workspace).Render(r.Context(), w)
 }
 
-func handleWorkspaceSaveCalendar(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug string) {
+func handleWorkspaceSaveCalendar(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, publicURL string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -251,10 +266,10 @@ func handleWorkspaceSaveCalendar(w http.ResponseWriter, r *http.Request, repo Re
 		result.Message = "Calendar sync disabled."
 	}
 
-	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result)
+	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result, publicURL)
 }
 
-func handleWorkspaceSyncCalendar(w http.ResponseWriter, r *http.Request, repo Repository, client workspaceCalendarClient, pageSlug string) {
+func handleWorkspaceSyncCalendar(w http.ResponseWriter, r *http.Request, repo Repository, client workspaceCalendarClient, pageSlug, publicURL string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -290,10 +305,10 @@ func handleWorkspaceSyncCalendar(w http.ResponseWriter, r *http.Request, repo Re
 		}
 	}
 
-	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result)
+	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result, publicURL)
 }
 
-func renderWorkspaceWithCalendarResult(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, hostUserUID string, result CalendarSync) {
+func renderWorkspaceWithCalendarResult(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, hostUserUID string, result CalendarSync, publicURL string) {
 	now := time.Now().UTC()
 	workspace, err := BuildWorkspaceForHostView(repo, pageSlug, now.AddDate(0, 0, 1), now, hostUserUID, result, r.URL.Query().Get("meetings"))
 	if err != nil {
@@ -303,11 +318,26 @@ func renderWorkspaceWithCalendarResult(w http.ResponseWriter, r *http.Request, r
 	if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
 		workspace.CanManageAdmin = user.IsAdmin
 	}
+	setWorkspacePublicURLs(&workspace, r, publicURL)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if result.Error != "" {
 		w.WriteHeader(http.StatusBadRequest)
 	}
 	_ = WorkspacePage(workspace).Render(r.Context(), w)
+}
+
+func setWorkspacePublicURLs(workspace *Workspace, r *http.Request, configuredURL string) {
+	baseURL := strings.TrimRight(strings.TrimSpace(configuredURL), "/")
+	if baseURL == "" {
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		baseURL = scheme + "://" + r.Host
+	}
+	for i := range workspace.Events {
+		workspace.Events[i].PublicURL = baseURL + workspace.Events[i].BookingPath
+	}
 }
 
 func handleNewEventForm(w http.ResponseWriter, r *http.Request, pageSlug string) {
@@ -363,7 +393,9 @@ func handleSaveEventForm(w http.ResponseWriter, r *http.Request, repo Repository
 	if err == nil {
 		_, err = config.SlotRequest(time.Now().UTC(), time.Now().UTC())
 	}
-	if err == nil {
+	if err == nil && eventSlug == "" {
+		err = repo.CreateEventConfig(config)
+	} else if err == nil {
 		err = repo.SaveEventConfig(config)
 	}
 	if err != nil {
@@ -377,7 +409,11 @@ func handleSaveEventForm(w http.ResponseWriter, r *http.Request, repo Repository
 			page.Title = "Edit event"
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if eventSlug == "" && strings.Contains(err.Error(), "already exists") {
+			status = http.StatusConflict
+		}
+		w.WriteHeader(status)
 		_ = EventConfigFormPage(page).Render(r.Context(), w)
 		return
 	}
@@ -442,7 +478,12 @@ func handleBookingPage(w http.ResponseWriter, r *http.Request, repo PublicReposi
 		return
 	}
 
-	date, err := bookingDate(r, time.Now().UTC().AddDate(0, 0, 1))
+	config, err := repo.LoadEventConfigByPageSlug(pageSlug, eventSlug)
+	if err != nil {
+		writePublicError(w, err)
+		return
+	}
+	date, err := bookingDate(r, time.Now().UTC().AddDate(0, 0, 1), config.Timezone)
 	if err != nil {
 		http.Error(w, "invalid date", http.StatusBadRequest)
 		return
@@ -465,14 +506,14 @@ func handleBookingCalendar(w http.ResponseWriter, r *http.Request, repo PublicRe
 		return
 	}
 
-	date, err := bookingDate(r, time.Now().UTC().AddDate(0, 0, 1))
-	if err != nil {
-		http.Error(w, "invalid date", http.StatusBadRequest)
-		return
-	}
 	config, err := repo.LoadEventConfigByPageSlug(pageSlug, eventSlug)
 	if err != nil {
 		writePublicError(w, err)
+		return
+	}
+	date, err := bookingDate(r, time.Now().UTC().AddDate(0, 0, 1), config.Timezone)
+	if err != nil {
+		http.Error(w, "invalid date", http.StatusBadRequest)
 		return
 	}
 	calendar, err := BuildBookingCalendar(repo, config, date, view, time.Now().UTC())
@@ -492,14 +533,14 @@ func handleBookingSlots(w http.ResponseWriter, r *http.Request, repo PublicRepos
 		return
 	}
 
-	date, err := bookingDate(r, time.Time{})
-	if err != nil {
-		http.Error(w, "invalid date", http.StatusBadRequest)
-		return
-	}
 	config, err := repo.LoadEventConfigByPageSlug(pageSlug, eventSlug)
 	if err != nil {
 		writePublicError(w, err)
+		return
+	}
+	date, err := bookingDate(r, time.Time{}, config.Timezone)
+	if err != nil {
+		http.Error(w, "invalid date", http.StatusBadRequest)
 		return
 	}
 	selector, err := BuildSlotSelector(repo, config, date, time.Now().UTC())
@@ -637,6 +678,19 @@ func sendHostWorkspaceNotification(ctx context.Context, repo Repository, notifie
 	send(ctx, config, b, hostEmail, links.WorkspaceBookingURL(publicURL, b.PageSlug, b.UID))
 }
 
+func sendWorkspaceCancellationNotifications(ctx context.Context, repo Repository, notifier *email.Notifier, b booking.Booking, publicURL string) {
+	config, err := repo.LoadEventConfigByPageSlug(b.PageSlug, b.EventSlug)
+	if err != nil {
+		return
+	}
+	notifier.SendBookingCancellation(ctx, config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
+	hostEmail, err := repo.LoadUserEmailByUID(config.HostUserUID)
+	if err != nil {
+		return
+	}
+	notifier.SendHostBookingCancellation(ctx, config, b, hostEmail, links.WorkspaceBookingURL(publicURL, b.PageSlug, b.UID))
+}
+
 func handleBookingSuccess(w http.ResponseWriter, r *http.Request, repo PublicRepository, uid string) {
 	setNoStore(w)
 	if r.Method != http.MethodGet {
@@ -708,9 +762,10 @@ func workspacePath(path string) (pageSlug, action, eventSlug string, ok bool) {
 func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing booking.EventConfig) (booking.EventConfig, EventForm, error) {
 	form := EventForm{
 		Slug:                eventSlug,
-		HostUserUID:         currentUserUID(r.Context()),
+		HostUserUID:         strings.TrimSpace(existing.HostUserUID),
 		Name:                strings.TrimSpace(r.FormValue("name")),
 		Description:         strings.TrimSpace(r.FormValue("description")),
+		Location:            strings.TrimSpace(r.FormValue("location")),
 		InviteeQuestion:     strings.TrimSpace(r.FormValue("invitee_question")),
 		InviteeDefault:      strings.TrimSpace(r.FormValue("invitee_question_default")),
 		Timezone:            strings.TrimSpace(r.FormValue("timezone")),
@@ -730,10 +785,10 @@ func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing bookin
 		form.Slug = slugFromName(form.Name)
 	}
 	if form.HostUserUID == "" {
-		form.HostUserUID = strings.TrimSpace(r.FormValue("host_user_uid"))
+		form.HostUserUID = currentUserUID(r.Context())
 	}
 	if form.HostUserUID == "" {
-		form.HostUserUID = strings.TrimSpace(existing.HostUserUID)
+		form.HostUserUID = strings.TrimSpace(r.FormValue("host_user_uid"))
 	}
 	if form.HostUserUID == "" {
 		form.HostUserUID = "system"
@@ -813,6 +868,7 @@ func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing bookin
 		Slug:                   form.Slug,
 		Name:                   form.Name,
 		Description:            form.Description,
+		Location:               form.Location,
 		InviteeQuestion:        form.InviteeQuestion,
 		InviteeQuestionDefault: form.InviteeDefault,
 		Timezone:               form.Timezone,
@@ -1052,16 +1108,21 @@ func bookingSuccessPath(path string) (string, bool) {
 	return "", false
 }
 
-func bookingDate(r *http.Request, fallback time.Time) (time.Time, error) {
+func bookingDate(r *http.Request, fallback time.Time, timezone string) (time.Time, error) {
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return time.Time{}, err
+	}
 	dateText := strings.TrimSpace(r.URL.Query().Get("date"))
 	if dateText == "" {
 		if fallback.IsZero() {
 			return time.Time{}, fmt.Errorf("date is required")
 		}
-		return fallback, nil
+		local := fallback.In(location)
+		return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location), nil
 	}
 
-	return time.Parse("2006-01-02", dateText)
+	return time.ParseInLocation("2006-01-02", dateText, location)
 }
 
 func writePublicError(w http.ResponseWriter, err error) {

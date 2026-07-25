@@ -7,8 +7,10 @@ This guide is for day-to-day beta operation. It is separate from the longer prod
 Create the first admin before sharing any booking links:
 
 1. Open `/setup` in the browser and create the admin account.
-2. Or run `gomeet bootstrap-admin -email admin@example.com -name Admin -password 'change-me'` from the deployed environment.
+2. Or generate a unique strong password with a password manager and run `gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'` from the deployed environment. Do not use the placeholder literally.
 3. After one admin exists, `/setup` is disabled. Sign in at `/login`.
+
+To reset an existing admin password, generate a new unique password and run `gomeet reset-password -email EMAIL -password PASSWORD` from a trusted operator shell. Command-line arguments may be recorded in shell history or visible to local processes.
 
 ## Beta Go/No-Go
 
@@ -66,7 +68,7 @@ Paid bookings use the manual provider only. GoMeet does not verify external paym
 4. Operator verifies the payment outside GoMeet using the submitted reference.
 5. Operator opens the booking detail page from the workspace scheduled meetings list.
 6. If the hold has not expired and payment is verified, click `Confirm payment`.
-7. Booking becomes confirmed/paid and confirmation emails are queued or sent.
+7. Booking becomes confirmed/paid and confirmation emails are queued for delivery.
 
 Important expiry behavior:
 
@@ -125,6 +127,10 @@ Restore basics:
 
 Do not copy only `gomeet.db` from a running service; recent transactions can be in the WAL file.
 
+## Personal Data Retention And Deletion
+
+GoMeet does not automatically delete beta personal data. Collect only what is needed, tell beta users the retention period, and periodically remove data that is no longer required through a tested operator-controlled process. Handle deletion requests manually and expire affected backups on the documented backup-retention schedule.
+
 ## Known Limitations
 
 - Payments are manual only; GoMeet does not verify settlement automatically.
@@ -132,5 +138,5 @@ Do not copy only `gomeet.db` from a running service; recent transactions can be 
 - Calendar sync supports a bounded iCal recurrence subset; unsupported RRULE parts fail sync with a clear error.
 - Email delivery is at-least-once, not exactly-once; retries can produce duplicates.
 - Booking manage, cancel, reschedule, and guest decline URLs are bearer-token links. Anyone with the link can use that action.
-- Public and admin routes have an in-process fixed-window rate limit, but production beta should still sit behind an HTTPS reverse proxy and edge WAF or bot protection.
+- Public and admin routes have an in-process fixed-window limit, but behind a reverse proxy it sees the proxy `RemoteAddr`, not each client. Configure authoritative per-client rate limits at the HTTPS edge alongside WAF or bot protection.
 - There is no full browser automation suite; use the smoke docs and manual checks before sharing beta links.

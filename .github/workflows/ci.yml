@@ -52,6 +52,11 @@ jobs:
       - name: Run Go tests
         run: go test ./...
 
+      - name: Verify generated templates
+        run: |
+          go run github.com/a-h/templ/cmd/templ@v0.3.1020 generate
+          git diff --exit-code -- internal/webui/views_templ.go
+
       - name: Run HTTP E2E smoke
         run: go test ./internal/e2e -run TestPackage2HTTPSmoke -count=1
 

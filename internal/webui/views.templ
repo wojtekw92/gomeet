@@ -614,6 +614,9 @@ templ WorkspaceBookingDetailPage(page BookingDetailPage) {
 							<p class="eyebrow">Booking</p>
 							<dl class="meeting-details">
 								<div><dt>Status</dt><dd>{ page.StatusLabel }</dd></div>
+								if page.Location != "" {
+									<div><dt>Location / join instructions</dt><dd>{ page.Location }</dd></div>
+								}
 								if page.HasPayment {
 									<div><dt>Payment</dt><dd>{ page.PaymentStatusLabel }</dd></div>
 									if page.PaymentReference != "-" {
@@ -680,12 +683,33 @@ templ WorkspaceBookingDetailPage(page BookingDetailPage) {
 								</form>
 							}
 							if page.CanCancel {
-								<form method="post" action={ templ.URL(page.CancelAction) }>
-									<button class="button secondary-button" type="submit">Cancel booking</button>
-								</form>
+								<a class="button secondary-button" href={ templ.URL(page.CancelAction) }>Cancel booking</a>
 							}
 						</div>
 					}
+				</section>
+			</main>
+		</body>
+	</html>
+}
+
+templ WorkspaceCancelBookingPage(page BookingDetailPage) {
+	<!doctype html>
+	<html lang="en">
+		@AppHead("Cancel booking - GoMeet")
+		<body>
+			<main class="workspace booking-public">
+				<section class="card booking-card success-card">
+					<p class="eyebrow">Cancel booking</p>
+					<h1>Cancel this booking?</h1>
+					<p class="hero-copy">{ page.CustomerName + " for " + page.Event + " on " + page.Time + "." }</p>
+					<p class="event-meta">The slot will become available again and cancellation notifications will be queued.</p>
+					<div class="success-actions">
+						<a class="button secondary-button" href={ templ.URL(page.BackURL) }>Keep booking</a>
+						<form method="post" action={ templ.URL(page.CancelAction) }>
+							<button class="button" type="submit">Confirm cancellation</button>
+						</form>
+					</div>
 				</section>
 			</main>
 		</body>
@@ -744,6 +768,11 @@ templ EventConfigFormPage(page EventFormPage) {
 						<label class="field field-wide">
 							<span>Description</span>
 							<textarea name="description" rows="4" placeholder="What should people know before booking?">{ page.Form.Description }</textarea>
+						</label>
+						<label class="field field-wide">
+							<span>Location / join instructions</span>
+							<textarea name="location" rows="3" maxlength="500" placeholder="Room, address, call link, or short join instructions.">{ page.Form.Location }</textarea>
+							<small>Optional. Shown on booking pages, emails, and calendar invitations.</small>
 						</label>
 						<label class="field field-wide">
 							<span>Additional info prompt</span>
@@ -864,28 +893,38 @@ templ PublicBookingPage(page BookingPage) {
 			<main class="workspace public-page">
 				<section class="card booking-shell">
 					<aside class="booking-summary booking-details-region">
-						<p class="eyebrow">Booking details</p>
+						<p class="eyebrow">Hosted by { page.PageName }</p>
 						<h2>{ page.Name }</h2>
 						<p class="event-description">{ page.Description }</p>
-						<p class="event-meta">Hosted by { page.PageName }.</p>
-						<p class="event-meta">{ page.Duration } appointment. { page.TimezoneCopy }</p>
-						<div class="trust-copy">
-							<p>{ page.TrustCopy }</p>
-							<p>{ page.PolicyCopy }</p>
-							<p>Your booking details are shared with the host for scheduling and notifications.</p>
-							<p>{ page.NextCopy }</p>
-							<p>{ page.ContactCopy }</p>
+						<dl class="booking-facts" aria-label="Meeting details">
+							<div><dt>Duration</dt><dd>{ page.Duration }</dd></div>
+							<div><dt>Timezone</dt><dd>{ page.Timezone }</dd></div>
+							if page.Location != "" {
+								<div><dt>Location / join instructions</dt><dd>{ page.Location }</dd></div>
+							}
+						</dl>
+						<section class="booking-guidance" aria-label="What to expect">
+							<p class="eyebrow">What happens next</p>
+							<ul>
+								<li>{ page.NextCopy }</li>
+								<li>Your details are shared with the host only for scheduling and notifications.</li>
+							</ul>
+						</section>
+						if page.Paid {
+							<p class="price-callout">Payment required: { page.Price }</p>
+							<section class="paid-booking-steps" aria-label="Manual payment steps">
+								<p class="eyebrow">How payment works</p>
+								<ol class="payment-steps">
+									<li>Choose a time and submit your details to hold it.</li>
+									<li>Follow the host's instructions and add your payment reference in Manage booking.</li>
+									<li>The host verifies payment and confirms the booking.</li>
+								</ol>
+							</section>
+						}
+						<div class="booking-support">
+							<p class="booking-contact">{ page.ContactCopy }</p>
+							<p class="booking-policy">{ page.PolicyCopy }</p>
 						</div>
-					if page.Paid {
-						<p class="price-callout">Payment required: { page.Price }</p>
-						<p class="event-meta">Payment is manual and host-confirmed. After you submit, this time is held while you complete payment. Use Manage booking to share the requested payment reference or note with the host.</p>
-						<ul class="setup-checklist">
-							<li>Choose an available time and submit your details.</li>
-							<li>Complete payment using the host's instructions.</li>
-							<li>Add your payment reference in Manage booking.</li>
-							<li>The host confirms payment before the booking is final.</li>
-						</ul>
-					}
 					</aside>
 					<div id="booking-calendar" class="booking-calendar-frame">
 						@BookingCalendarPartial(page.Calendar)
@@ -902,7 +941,7 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 		<section class="booking-calendar-region calendar-view">
 			<div class="calendar-head">
 				<div>
-					<p class="eyebrow">Availability</p>
+					<p class="eyebrow">Choose a date</p>
 					if calendar.View == "week" {
 						<h2>{ calendar.Week.Title }</h2>
 					} else {
@@ -932,8 +971,8 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 		<section class="booking-panel booking-panel-region" data-slot-step>
 			if calendar.View == "week" {
 				<div class="day-slots week-form-note">
-					<p class="eyebrow">Available hours</p>
-					<p class="event-description">Choose a time from the week calendar.</p>
+					<p class="eyebrow">Choose a time</p>
+					<p class="event-description">Select a time in the week calendar to continue.</p>
 				</div>
 			} else {
 				@BookingSlotsPartial(calendar.Day)
@@ -944,7 +983,7 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 				<p class="form-status error-status">{ calendar.Error }</p>
 			}
 			<aside class="booking-confirmation-summary">
-				<p class="eyebrow">Confirm meeting</p>
+				<p class="eyebrow">Your selection</p>
 				<h2>{ calendar.EventName }</h2>
 					<dl class="meeting-details">
 						<div><dt>Date</dt><dd data-selected-date>-</dd></div>
@@ -953,11 +992,11 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 						<div><dt>Timezone</dt><dd>{ calendar.Timezone }</dd></div>
 					</dl>
 					if calendar.Paid {
-						<p class="event-meta">Submitting this form holds the selected time while you complete manual payment. Use Manage booking afterward to add your payment reference or note. The host confirms payment before the booking is fully confirmed.</p>
+						<p class="event-meta">Submitting creates a temporary hold. Complete payment, add your reference in Manage booking, and wait for the host to confirm it.</p>
 					} else {
 						<p class="event-meta">Submitting this form confirms your booking.</p>
 					}
-					if calendar.PaymentInstructions != "" {
+					if calendar.Paid && calendar.PaymentInstructions != "" {
 						<section class="payment-instructions">
 							<p class="eyebrow">Payment instructions</p>
 							<p>{ calendar.PaymentInstructions }</p>
@@ -965,6 +1004,11 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 					}
 				</aside>
 			<div class="booking-confirmation-form">
+				<div class="confirmation-form-head">
+					<p class="eyebrow">Final step</p>
+					<h2>Your details</h2>
+					<p>We will send the booking update and manage link to your email.</p>
+				</div>
 				<label class="field">
 					<span>Name</span>
 					<input name="customer_name" autocomplete="name" value={ calendar.CustomerName } required/>
@@ -991,9 +1035,9 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 				</div>
 				<button class="text-button" type="button" data-add-guest>Add guest</button>
 				<div class="confirmation-actions">
-					<button class="button secondary-button" type="button" data-booking-back x-on:click="backToSlots()">Back</button>
+					<button class="button secondary-button" type="button" data-booking-back x-on:click="backToSlots()">Choose another time</button>
 					if calendar.Paid {
-						<button class="button" type="submit">Hold this time</button>
+						<button class="button" type="submit">Hold time for payment</button>
 					} else {
 						<button class="button" type="submit">Confirm booking</button>
 					}
@@ -1035,7 +1079,8 @@ templ BookingWeekPartial(week WeekCalendar) {
 						for _, slot := range day.Slots {
 							<label class="compact-slot">
 								<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ day.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
-								<span>{ slot.Label }</span>
+								<span class="compact-slot-time">{ slot.Label }</span>
+								<span class="compact-slot-state">Selected</span>
 							</label>
 						}
 					</div>
@@ -1049,7 +1094,7 @@ templ BookingSlotsPartial(selector SlotSelector) {
 	<div class="day-slots">
 		<div class="calendar-head">
 			<div>
-				<p class="eyebrow">Available hours</p>
+				<p class="eyebrow">Choose a time</p>
 				<h2>{ selector.Date }</h2>
 			</div>
 		</div>
@@ -1063,7 +1108,8 @@ templ BookingSlotsPartial(selector SlotSelector) {
 					<label class="slot-option">
 						<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ selector.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
 						<span class="slot-time">{ slot.Label }</span>
-						<span class="slot-state">Available</span>
+						<span class="slot-state slot-state-available">Select</span>
+						<span class="slot-state slot-state-selected">Selected</span>
 					</label>
 				}
 			</div>
@@ -1097,6 +1143,9 @@ templ BookingSuccessPage(success BookingSuccess) {
 					<p class="event-meta">{ success.ContextCopy }</p>
 					if success.Timezone != "" {
 						<p class="event-meta">All times are shown in { success.Timezone }.</p>
+					}
+					if success.Location != "" {
+						<p class="event-meta">Location / join instructions: { success.Location }</p>
 					}
 					if success.PendingPayment {
 						<p class="event-meta">Payment status: { success.PaymentStatusLabel }. Your time is held while payment is pending. Use Manage booking to add or update your payment reference for the host. The host or admin will confirm your payment manually before the booking is fully confirmed.</p>
@@ -1153,6 +1202,9 @@ templ BookingCancelPageView(page BookingCancelPage) {
 						if page.Timezone != "" {
 							<p class="event-meta">All times are shown in { page.Timezone }.</p>
 						}
+						if page.Location != "" {
+							<p class="event-meta">Location / join instructions: { page.Location }</p>
+						}
 						<p class="event-meta">No further action is needed for this booking. { page.ContactCopy }</p>
 						if page.BookAnotherURL != "" {
 							<a class="button" href={ templ.URL(page.BookAnotherURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Book another time</a>
@@ -1172,6 +1224,9 @@ templ BookingCancelPageView(page BookingCancelPage) {
 						<p class="event-meta">{ page.ContextCopy }</p>
 						if page.Timezone != "" {
 							<p class="event-meta">All times are shown in { page.Timezone }.</p>
+						}
+						if page.Location != "" {
+							<p class="event-meta">Location / join instructions: { page.Location }</p>
 						}
 						if page.HasPayment {
 							<p class="event-meta">Status: { page.StatusLabel } / payment: { page.PaymentStatusLabel }</p>
@@ -1236,6 +1291,9 @@ templ BookingReschedulePageView(page BookingReschedulePage) {
 						if page.Timezone != "" {
 							<p class="event-meta">All times are shown in { page.Timezone }.</p>
 						}
+						if page.Location != "" {
+							<p class="event-meta">Location / join instructions: { page.Location }</p>
+						}
 						<p class="event-meta">A confirmation email will include your updated booking details. { page.ContactCopy }</p>
 					} else {
 						<p class="eyebrow">Reschedule booking</p>
@@ -1244,6 +1302,9 @@ templ BookingReschedulePageView(page BookingReschedulePage) {
 						<p class="event-meta">{ page.ContextCopy }</p>
 						if page.Timezone != "" {
 							<p class="event-meta">All times are shown in { page.Timezone }.</p>
+						}
+						if page.Location != "" {
+							<p class="event-meta">Location / join instructions: { page.Location }</p>
 						}
 						<p class="event-meta">Choose an available replacement time below. Your old time stays booked until the reschedule succeeds. { page.ContactCopy }</p>
 						<form method="get" action={ templ.URL(page.DateURL) }>

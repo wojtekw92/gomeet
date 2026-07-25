@@ -24,6 +24,7 @@ type adminEventConfig struct {
 	Slug                string                `json:"slug"`
 	Name                string                `json:"name"`
 	Description         string                `json:"description"`
+	Location            string                `json:"location,omitempty"`
 	InviteeQuestion     string                `json:"invitee_question,omitempty"`
 	InviteeDefault      string                `json:"invitee_question_default,omitempty"`
 	Timezone            string                `json:"timezone"`
@@ -206,6 +207,7 @@ func (c adminEventConfig) toBookingEventConfig() (booking.EventConfig, error) {
 		Slug:                   c.Slug,
 		Name:                   c.Name,
 		Description:            c.Description,
+		Location:               c.Location,
 		InviteeQuestion:        c.InviteeQuestion,
 		InviteeQuestionDefault: c.InviteeDefault,
 		Timezone:               c.Timezone,
@@ -251,6 +253,7 @@ func newAdminEventConfig(config booking.EventConfig) adminEventConfig {
 		Slug:                config.Slug,
 		Name:                config.Name,
 		Description:         config.Description,
+		Location:            config.Location,
 		InviteeQuestion:     config.InviteeQuestion,
 		InviteeDefault:      config.InviteeQuestionDefault,
 		Timezone:            config.Timezone,

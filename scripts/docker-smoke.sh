@@ -259,8 +259,8 @@ verify_paid_confirmation() {
     assert_body_contains "Need to make a change?"
     assert_body_contains "Status: Confirmed and paid / payment: Confirmed/paid"
 
-    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'booking_confirmation' AND recipient = 'pat-docker-paid@example.com' AND status = 'sent';" 1
-    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'host_payment_confirmed' AND recipient = 'admin@example.com' AND status = 'sent';" 1
+    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'booking_confirmation' AND recipient = 'pat-docker-paid@example.com' AND status = 'pending';" 1
+    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'host_payment_confirmed' AND recipient = 'admin@example.com' AND status = 'pending';" 1
 
     get "/admin/status" 200
     assert_body_contains "Email queue"
@@ -413,8 +413,8 @@ verify_application_persistence() {
     assert_body_contains "Confirm success"
     get "/pages/default/events/docker-paid-smoke/slots?date=$SMOKE_DAY" 200
     assert_body_lacks "$SMOKE_PAID_START"
-    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'booking_confirmation' AND recipient = 'pat-docker-paid@example.com' AND status = 'sent';" 1
-    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'host_payment_confirmed' AND recipient = 'admin@example.com' AND status = 'sent';" 1
+    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'booking_confirmation' AND recipient = 'pat-docker-paid@example.com' AND status = 'pending';" 1
+    assert_sql_count "SELECT COUNT(*) FROM email_deliveries WHERE booking_uid = '$paid_booking_uid' AND kind = 'host_payment_confirmed' AND recipient = 'admin@example.com' AND status = 'pending';" 1
 }
 
 run_backup_restore_drill() {

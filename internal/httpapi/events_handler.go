@@ -180,6 +180,10 @@ func handleEventBookingWithConfig(w http.ResponseWriter, r *http.Request, repo e
 		writeJSONBodyError(w, err)
 		return
 	}
+	if err := booking.ValidateBookingInput(request.CustomerName, request.CustomerEmail, request.CustomerPhone, request.CustomerNotes, request.GuestEmails); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
 
 	startAt, err := time.Parse(time.RFC3339, request.StartAt)
 	if err != nil {

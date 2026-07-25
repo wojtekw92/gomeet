@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ type DeliveryRepository interface {
 	RecordEmailDeliveryFailed(bookingUID, kind, recipient, errorText string, attemptedAt time.Time) error
 }
 
+// QueueRepository persists messages for at-least-once delivery. The processor
+// sends before marking a delivery sent, so an interrupted status update may
+// cause the worker to send the same message again.
 type QueueRepository interface {
 	EnqueueEmailDelivery(bookingUID, kind, recipient string, msg Message, createdAt time.Time) (int64, error)
 	MarkEmailDeliverySent(id int64, sentAt time.Time) error
@@ -138,6 +142,7 @@ func (n Notifier) sendBooking(ctx context.Context, kind string, config booking.E
 		AttendeeEmails: attendees,
 		Start:          b.Start,
 		End:            b.End,
+		Location:       config.Location,
 		ManageURL:      manageURL,
 		PaymentStatus:  b.PaymentStatus,
 		PaymentExpiry:  b.ExpiresAt,
@@ -184,6 +189,7 @@ func (n Notifier) sendHostBooking(ctx context.Context, kind, status string, conf
 		CustomerEmail:       b.CustomerEmail,
 		Start:               b.Start,
 		End:                 b.End,
+		Location:            config.Location,
 		Status:              status,
 		PaymentDeadline:     b.ExpiresAt,
 		PaymentReference:    b.PaymentReference,
@@ -210,14 +216,29 @@ func bookingAttendees(b booking.Booking) []string {
 
 func (n Notifier) send(ctx context.Context, bookingUID, kind, recipient string, msg Message) error {
 	now := time.Now().UTC()
-	queueRepo, hasQueue := n.repo.(QueueRepository)
-	if err := n.sender.Send(ctx, msg); err != nil {
-		if hasQueue {
-			if deliveryID, queueErr := queueRepo.EnqueueEmailDelivery(bookingUID, kind, recipient, msg, now); queueErr == nil {
-				_ = queueRepo.MarkEmailDeliveryRetryable(deliveryID, err.Error(), now.Add(time.Minute), now)
+	if queueRepo, ok := n.repo.(QueueRepository); ok {
+		if _, err := queueRepo.EnqueueEmailDelivery(bookingUID, kind, recipient, msg, now); err != nil {
+			log.Printf("enqueue email delivery kind=%s recipient=%s failed: %v; trying direct send", kind, recipient, err)
+			if _, noop := n.sender.(NoopSender); noop {
+				return fmt.Errorf("enqueue email delivery: %w", err)
 			}
-			return err
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			fallbackCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if sendErr := n.sender.Send(fallbackCtx, msg); sendErr != nil {
+				n.recordFailed(bookingUID, kind, recipient, sendErr.Error(), now)
+				return fmt.Errorf("enqueue email delivery: %v; direct send: %w", err, sendErr)
+			}
+			if n.repo != nil {
+				_ = n.repo.RecordEmailDeliverySent(bookingUID, kind, recipient, now)
+			}
 		}
+		return nil
+	}
+
+	if err := n.sender.Send(ctx, msg); err != nil {
 		n.recordFailed(bookingUID, kind, recipient, err.Error(), now)
 		return err
 	}

@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+const maxEventLocationLength = 500
 
 type EventConfig struct {
 	PageSlug               string
@@ -12,6 +15,7 @@ type EventConfig struct {
 	Slug                   string
 	Name                   string
 	Description            string
+	Location               string
 	InviteeQuestion        string
 	InviteeQuestionDefault string
 	Timezone               string
@@ -36,6 +40,9 @@ func (c EventConfig) SlotRequest(date, now time.Time) (SlotRequest, error) {
 	}
 	if strings.TrimSpace(c.Name) == "" {
 		return SlotRequest{}, fmt.Errorf("event name is required")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(c.Location)) > maxEventLocationLength {
+		return SlotRequest{}, fmt.Errorf("event location must not exceed %d characters", maxEventLocationLength)
 	}
 	if strings.TrimSpace(c.Timezone) == "" {
 		return SlotRequest{}, fmt.Errorf("event timezone is required")

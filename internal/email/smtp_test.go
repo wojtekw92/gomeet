@@ -1,9 +1,12 @@
 package email
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,4 +90,144 @@ func TestSMTPSenderHonorsContextDeadlineWhileWaitingForServer(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("Send took %s, want prompt context deadline", elapsed)
 	}
+}
+
+func TestSMTPSenderUsesBareEnvelopeAddressesAndPreservesMIMEHeaders(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	captures := make(chan fakeSMTPCapture, 1)
+	serverErrors := make(chan error, 1)
+	go func() {
+		capture, err := captureSMTPConversation(ln)
+		if err != nil {
+			serverErrors <- err
+			return
+		}
+		captures <- capture
+	}()
+
+	addr := ln.Addr().(*net.TCPAddr)
+	sender, err := NewSMTPSender(SMTPConfig{
+		Host: "127.0.0.1",
+		Port: addr.Port,
+		From: "GoMeet Notifications <noreply@example.com>",
+	})
+	if err != nil {
+		t.Fatalf("NewSMTPSender: %v", err)
+	}
+	msg := Message{
+		To:       []string{"Ada Lovelace <ada@example.com>", "grace@example.com"},
+		Subject:  "Booking confirmed",
+		TextBody: "Hello",
+	}
+
+	if err := sender.Send(context.Background(), msg); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	select {
+	case err := <-serverErrors:
+		t.Fatalf("fake SMTP server: %v", err)
+	case capture := <-captures:
+		wantCommands := []string{
+			"MAIL FROM:<noreply@example.com>",
+			"RCPT TO:<ada@example.com>",
+			"RCPT TO:<grace@example.com>",
+		}
+		for _, want := range wantCommands {
+			if !containsString(capture.commands, want) {
+				t.Fatalf("SMTP commands = %#v, want %q", capture.commands, want)
+			}
+		}
+		if !strings.Contains(capture.message, "From: GoMeet Notifications <noreply@example.com>\r\n") {
+			t.Fatalf("message missing display-name From header: %q", capture.message)
+		}
+		if !strings.Contains(capture.message, "To: Ada Lovelace <ada@example.com>, grace@example.com\r\n") {
+			t.Fatalf("message missing display-name To header: %q", capture.message)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for fake SMTP server")
+	}
+}
+
+type fakeSMTPCapture struct {
+	commands []string
+	message  string
+}
+
+func captureSMTPConversation(ln net.Listener) (fakeSMTPCapture, error) {
+	conn, err := ln.Accept()
+	if err != nil {
+		return fakeSMTPCapture{}, err
+	}
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+	writer := bufio.NewWriter(conn)
+	writeResponse := func(response string) error {
+		if _, err := writer.WriteString(response); err != nil {
+			return err
+		}
+		return writer.Flush()
+	}
+	if err := writeResponse("220 fake-smtp ESMTP ready\r\n"); err != nil {
+		return fakeSMTPCapture{}, err
+	}
+
+	var capture fakeSMTPCapture
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return fakeSMTPCapture{}, err
+		}
+		command := strings.TrimRight(line, "\r\n")
+		capture.commands = append(capture.commands, command)
+
+		switch {
+		case strings.HasPrefix(command, "EHLO "), strings.HasPrefix(command, "HELO "):
+			err = writeResponse("250-fake-smtp\r\n250 PIPELINING\r\n")
+		case strings.HasPrefix(command, "MAIL FROM:"), strings.HasPrefix(command, "RCPT TO:"):
+			err = writeResponse("250 OK\r\n")
+		case command == "DATA":
+			if err := writeResponse("354 End data with <CR><LF>.<CR><LF>\r\n"); err != nil {
+				return fakeSMTPCapture{}, err
+			}
+			var message strings.Builder
+			for {
+				line, err := reader.ReadString('\n')
+				if err != nil {
+					return fakeSMTPCapture{}, err
+				}
+				if line == ".\r\n" {
+					break
+				}
+				message.WriteString(line)
+			}
+			capture.message = message.String()
+			err = writeResponse("250 queued\r\n")
+		case command == "QUIT":
+			if err := writeResponse("221 bye\r\n"); err != nil {
+				return fakeSMTPCapture{}, err
+			}
+			return capture, nil
+		default:
+			err = fmt.Errorf("unexpected SMTP command %q", command)
+		}
+		if err != nil {
+			return fakeSMTPCapture{}, err
+		}
+	}
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

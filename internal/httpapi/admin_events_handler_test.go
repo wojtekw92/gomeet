@@ -28,12 +28,12 @@ func TestAdminEventPutThenGetWithSession(t *testing.T) {
 		t.Fatalf("GET status = %d, want %d, body %s", getRecorder.Code, http.StatusOK, getRecorder.Body.String())
 	}
 
-	want := `{"event":{"slug":"intro-call","name":"Intro Call","description":"A short discovery call.","timezone":"Europe/Warsaw","duration_minutes":30,"slot_interval_minutes":30,"buffer_before_minutes":0,"buffer_after_minutes":0,"min_notice_minutes":1440,"max_future_minutes":43200,"availability":[{"weekday":"Monday","start":"09:00","end":"10:00"}],"exceptions":[{"date":"2026-07-14","start":"","end":"","type":"unavailable"}]}}` + "\n"
+	want := `{"event":{"slug":"intro-call","name":"Intro Call","description":"A short discovery call.","location":"Room 4 or https://meet.example.com/intro","timezone":"Europe/Warsaw","duration_minutes":30,"slot_interval_minutes":30,"buffer_before_minutes":0,"buffer_after_minutes":0,"min_notice_minutes":1440,"max_future_minutes":43200,"availability":[{"weekday":"Monday","start":"09:00","end":"10:00"}],"exceptions":[{"date":"2026-07-14","start":"","end":"","type":"unavailable"}]}}` + "\n"
 	if getRecorder.Body.String() != want {
 		t.Fatalf("GET body = %s, want %s", getRecorder.Body.String(), want)
 	}
-	if repo.eventConfig.Description != "A short discovery call." {
-		t.Fatalf("saved description = %q", repo.eventConfig.Description)
+	if repo.eventConfig.Description != "A short discovery call." || repo.eventConfig.Location != "Room 4 or https://meet.example.com/intro" {
+		t.Fatalf("saved event config = %#v", repo.eventConfig)
 	}
 }
 
@@ -138,6 +138,7 @@ func validAdminEventJSON(slug string) string {
 			"slug": "` + slug + `",
 			"name": "Intro Call",
 			"description": "A short discovery call.",
+			"location": "Room 4 or https://meet.example.com/intro",
 			"timezone": "Europe/Warsaw",
 			"duration_minutes": 30,
 			"slot_interval_minutes": 30,

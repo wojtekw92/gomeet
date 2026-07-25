@@ -10,8 +10,89 @@ import (
 	"time"
 
 	"gomeet/internal/app"
+	"gomeet/internal/auth"
 	"gomeet/internal/email"
+	"gomeet/internal/sqlite"
 )
+
+func TestBuildVersionIncludesCommit(t *testing.T) {
+	originalVersion, originalCommit := version, commit
+	version, commit = "v1.2.3", "abc123"
+	t.Cleanup(func() {
+		version, commit = originalVersion, originalCommit
+	})
+
+	if got := buildVersion(); got != "v1.2.3 (abc123)" {
+		t.Fatalf("buildVersion() = %q, want %q", got, "v1.2.3 (abc123)")
+	}
+}
+
+func TestEmailWorkerIsDisabledWithoutSMTP(t *testing.T) {
+	if !shouldDisableEmailWorker(config{}) {
+		t.Fatalf("worker enabled without SMTP")
+	}
+	if shouldDisableEmailWorker(config{SMTPEnabled: true}) {
+		t.Fatalf("worker disabled with SMTP configured")
+	}
+	if !shouldDisableEmailWorker(config{SMTPEnabled: true, EmailWorkerDisabled: true}) {
+		t.Fatalf("explicit worker disable ignored")
+	}
+}
+
+func TestRunBootstrapAdminRejectsShortPassword(t *testing.T) {
+	err := runBootstrapAdmin(nil, []string{"-email", "admin@example.com", "-name", "Admin", "-password", "short"})
+
+	if err == nil || !strings.Contains(err.Error(), "at least 8 characters") {
+		t.Fatalf("runBootstrapAdmin error = %v, want minimum password length error", err)
+	}
+}
+
+func TestRunResetPasswordRejectsShortPassword(t *testing.T) {
+	err := runResetPassword(nil, []string{"-email", "admin@example.com", "-password", "short"})
+
+	if err == nil || !strings.Contains(err.Error(), "at least 8 characters") {
+		t.Fatalf("runResetPassword error = %v, want minimum password length error", err)
+	}
+}
+
+func TestRunResetPasswordUpdatesPasswordAndDeletesSessions(t *testing.T) {
+	db, err := openSQLiteDatabase(filepath.Join(t.TempDir(), "gomeet.db"))
+	if err != nil {
+		t.Fatalf("openSQLiteDatabase returned error: %v", err)
+	}
+	defer db.Close()
+	if err := sqlite.Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	oldHash, err := auth.HashPassword("old-password")
+	if err != nil {
+		t.Fatalf("hash old password: %v", err)
+	}
+	repo := sqlite.NewBookingRepository(db)
+	user, err := repo.BootstrapAdmin("admin@example.com", "Admin", oldHash)
+	if err != nil {
+		t.Fatalf("BootstrapAdmin returned error: %v", err)
+	}
+	if err := repo.CreateSession("session-hash", user.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("CreateSession returned error: %v", err)
+	}
+
+	if err := runResetPassword(db, []string{"-email", "ADMIN@example.com", "-password", "new-password"}); err != nil {
+		t.Fatalf("runResetPassword returned error: %v", err)
+	}
+
+	user, err = repo.LoadLoginUserByEmail("admin@example.com")
+	if err != nil {
+		t.Fatalf("LoadLoginUserByEmail returned error: %v", err)
+	}
+	if !auth.CheckPassword(user.PasswordHash, "new-password") {
+		t.Fatalf("new password does not match stored hash")
+	}
+	if _, err := repo.LoadSession("session-hash", time.Now()); err == nil {
+		t.Fatalf("LoadSession returned nil error, want deleted session")
+	}
+}
 
 func TestConfigFromEnvUsesDefaults(t *testing.T) {
 	t.Setenv("GOMEET_ADDR", "")

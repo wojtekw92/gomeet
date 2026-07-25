@@ -144,7 +144,11 @@ func buildAdminStatusPage(repo any, config RouterConfig) webui.AdminStatusPage {
 		}
 	}
 	if staleRepo, ok := repo.(staleEmailDeliveryRepository); ok {
-		count, err := staleRepo.CountStaleInProgressEmailDeliveries(time.Now().UTC().Add(-15 * time.Minute))
+		staleTimeout := config.EmailDeliveryStaleTimeout
+		if staleTimeout <= 0 {
+			staleTimeout = email.DefaultDeliveryStaleTimeout
+		}
+		count, err := staleRepo.CountStaleInProgressEmailDeliveries(time.Now().UTC().Add(-staleTimeout))
 		if err == nil {
 			page.EmailStaleCount = fmt.Sprintf("%d", count)
 		}

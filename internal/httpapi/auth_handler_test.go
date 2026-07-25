@@ -92,6 +92,73 @@ func TestLoginSuccessCreatesSessionCookie(t *testing.T) {
 	}
 }
 
+func TestLoginMemberDefaultsToFirstAccessibleWorkspace(t *testing.T) {
+	hash, err := auth.HashPassword("secret")
+	if err != nil {
+		t.Fatalf("HashPassword returned error: %v", err)
+	}
+	repo := &workspaceRedirectRepository{
+		recordingBookingRepository: &recordingBookingRepository{},
+		loginUser:                  auth.CurrentUser{ID: 2, Email: "member@example.com", Name: "Member", PasswordHash: hash},
+		firstPageSlug:              "support",
+	}
+	form := url.Values{"email": {"member@example.com"}, "password": {"secret"}}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	if got := recorder.Header().Get("Location"); got != "/app/pages/support/workspace" {
+		t.Fatalf("Location = %q, want member workspace", got)
+	}
+}
+
+func TestLoginRedirectsAuthenticatedMemberToFirstAccessibleWorkspace(t *testing.T) {
+	repo := &workspaceRedirectRepository{recordingBookingRepository: &recordingBookingRepository{}, firstPageSlug: "support"}
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	addMemberSession(req, repo.recordingBookingRepository)
+	recorder := httptest.NewRecorder()
+
+	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
+	}
+	if got := recorder.Header().Get("Location"); got != "/app/pages/support/workspace" {
+		t.Fatalf("Location = %q, want member workspace", got)
+	}
+}
+
+func TestLoginMemberWithoutWorkspaceShowsAssignmentMessage(t *testing.T) {
+	hash, err := auth.HashPassword("secret")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	repo := &workspaceRedirectRepository{
+		recordingBookingRepository: &recordingBookingRepository{},
+		loginUser:                  auth.CurrentUser{ID: 2, Email: "member@example.com", Name: "Member", PasswordHash: hash},
+	}
+	form := url.Values{"email": {"member@example.com"}, "password": {"secret"}}
+	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	newLoginHandler(repo, false).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusSeeOther || recorder.Header().Get("Location") != "/login?workspace=missing" {
+		t.Fatalf("status/location = %d/%q, want workspace message redirect", recorder.Code, recorder.Header().Get("Location"))
+	}
+	messageRecorder := httptest.NewRecorder()
+	newLoginHandler(repo, false).ServeHTTP(messageRecorder, httptest.NewRequest(http.MethodGet, "/login?workspace=missing", nil))
+	if messageRecorder.Code != http.StatusOK || !strings.Contains(messageRecorder.Body.String(), "No workspace is assigned to this account") {
+		t.Fatalf("message status/body = %d/%s", messageRecorder.Code, messageRecorder.Body.String())
+	}
+}
+
 func TestLoginFailureDoesNotCreateSession(t *testing.T) {
 	repo := &recordingBookingRepository{}
 	form := url.Values{"email": {"admin@example.com"}, "password": {"wrong"}}
@@ -121,6 +188,9 @@ func TestLoginSanitizesNextRedirect(t *testing.T) {
 		{name: "valid relative", next: "/app/pages/default/workspace?tab=bookings", want: "/app/pages/default/workspace?tab=bookings"},
 		{name: "external URL", next: "https://evil.example/app", want: "/app/pages/default/workspace"},
 		{name: "protocol relative", next: "//evil.example/app", want: "/app/pages/default/workspace"},
+		{name: "backslash authority", next: `/\evil.example/app`, want: "/app/pages/default/workspace"},
+		{name: "backslash in path", next: `/app\pages\default\workspace`, want: "/app/pages/default/workspace"},
+		{name: "encoded backslash", next: `/%5cevil.example/app`, want: "/app/pages/default/workspace"},
 	}
 
 	for _, tt := range tests {
@@ -228,4 +298,25 @@ func assertSessionCookie(t *testing.T, recorder *httptest.ResponseRecorder, dele
 		return
 	}
 	t.Fatalf("session cookie not set; cookies = %#v", cookies)
+}
+
+type workspaceRedirectRepository struct {
+	*recordingBookingRepository
+	loginUser     auth.CurrentUser
+	firstPageSlug string
+}
+
+func (repo *workspaceRedirectRepository) LoadLoginUserByEmail(email string) (auth.CurrentUser, error) {
+	if repo.loginUser.ID != 0 {
+		return repo.loginUser, nil
+	}
+	return repo.recordingBookingRepository.LoadLoginUserByEmail(email)
+}
+
+func (repo *workspaceRedirectRepository) FirstAccessiblePageSlug(userID int64) (string, error) {
+	return repo.firstPageSlug, nil
+}
+
+func (repo *recordingBookingRepository) FirstAccessiblePageSlug(userID int64) (string, error) {
+	return "", nil
 }

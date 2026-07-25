@@ -7,6 +7,7 @@ RUN_RACE=0
 RUN_DOCKER=0
 RUN_BROWSER=0
 RUN_BACKUP=0
+RUN_ALL=0
 SYNTAX_ONLY=0
 ALLOW_DIRTY=0
 ALLOW_NO_COMMITS=0
@@ -68,6 +69,7 @@ while [ "$#" -gt 0 ]; do
             RUN_DOCKER=1
             RUN_BROWSER=1
             RUN_BACKUP=1
+            RUN_ALL=1
             shift
             ;;
         --syntax-only)
@@ -142,6 +144,18 @@ run_optional_command() {
     fi
 
     run_command "$name" "$@"
+}
+
+require_tool() {
+    tool=$1
+    if command -v "$tool" >/dev/null 2>&1; then
+        return 0
+    fi
+    log="$ARTIFACT_DIR/$tool-required.log"
+    printf '%s is required by --all but is not available\n' "$tool" >"$log"
+    record "$tool: FAIL missing ($log)"
+    printf 'Cannot complete --all; %s is not available\n' "$tool" >&2
+    STATUS=1
 }
 
 record_git_preflight() {
@@ -221,6 +235,12 @@ record "artifact directory: $ARTIFACT_DIR"
 record "environment: $ARTIFACT_DIR/environment.txt"
 
 record_git_preflight
+
+if [ "$RUN_ALL" -eq 1 ] && [ "$SYNTAX_ONLY" -eq 0 ]; then
+    require_tool govulncheck
+    require_tool docker
+    require_tool node
+fi
 
 if [ "$STATUS" -ne 0 ] && [ "$SYNTAX_ONLY" -eq 0 ]; then
     record "preflight: FAIL"

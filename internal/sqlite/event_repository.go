@@ -10,6 +10,14 @@ import (
 )
 
 func (r BookingRepository) SaveEventConfig(config booking.EventConfig) error {
+	return r.saveEventConfig(config, true)
+}
+
+func (r BookingRepository) CreateEventConfig(config booking.EventConfig) error {
+	return r.saveEventConfig(config, false)
+}
+
+func (r BookingRepository) saveEventConfig(config booking.EventConfig, updateExisting bool) error {
 	if err := validateEventConfig(config); err != nil {
 		return err
 	}
@@ -34,16 +42,17 @@ func (r BookingRepository) SaveEventConfig(config booking.EventConfig) error {
 		return err
 	}
 
-	_, err = tx.Exec(
-		`INSERT INTO event_types (
-			page_id, host_user_id, slug, name, description, invitee_question, invitee_question_default, timezone, duration_minutes, slot_interval_minutes,
+	statement := `INSERT INTO event_types (
+			page_id, host_user_id, slug, name, description, location, invitee_question, invitee_question_default, timezone, duration_minutes, slot_interval_minutes,
 			buffer_before_minutes, buffer_after_minutes, min_notice_minutes, max_future_minutes,
 			paid, price_cents, currency, payment_ttl_minutes, payment_instructions
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(page_id, slug) DO UPDATE SET
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	if updateExisting {
+		statement += ` ON CONFLICT(page_id, slug) DO UPDATE SET
 			host_user_id = excluded.host_user_id,
 			name = excluded.name,
 			description = excluded.description,
+			location = excluded.location,
 			invitee_question = excluded.invitee_question,
 			invitee_question_default = excluded.invitee_question_default,
 			timezone = excluded.timezone,
@@ -57,12 +66,16 @@ func (r BookingRepository) SaveEventConfig(config booking.EventConfig) error {
 			price_cents = excluded.price_cents,
 			currency = excluded.currency,
 			payment_ttl_minutes = excluded.payment_ttl_minutes,
-			payment_instructions = excluded.payment_instructions`,
+			payment_instructions = excluded.payment_instructions`
+	}
+	_, err = tx.Exec(
+		statement,
 		pageID,
 		hostUserID,
 		eventSlug,
 		strings.TrimSpace(config.Name),
 		strings.TrimSpace(config.Description),
+		strings.TrimSpace(config.Location),
 		strings.TrimSpace(config.InviteeQuestion),
 		strings.TrimSpace(config.InviteeQuestionDefault),
 		strings.TrimSpace(config.Timezone),
@@ -79,7 +92,10 @@ func (r BookingRepository) SaveEventConfig(config booking.EventConfig) error {
 		strings.TrimSpace(config.PaymentInstructions),
 	)
 	if err != nil {
-		return fmt.Errorf("upsert event config: %w", err)
+		if !updateExisting && strings.Contains(err.Error(), "UNIQUE constraint failed: event_types.page_id, event_types.slug") {
+			return fmt.Errorf("event slug already exists")
+		}
+		return fmt.Errorf("save event config: %w", err)
 	}
 
 	var eventID int64
@@ -133,7 +149,7 @@ func (r BookingRepository) LoadEventConfigBySlug(slug string) (booking.EventConf
 
 func (r BookingRepository) ListEventConfigsByPageSlug(pageSlug string) ([]booking.EventConfig, error) {
 	rows, err := r.db.Query(
-		`SELECT event_types.id, pages.slug, users.uid, event_types.slug, event_types.name, event_types.description,
+		`SELECT event_types.id, pages.slug, users.uid, event_types.slug, event_types.name, event_types.description, event_types.location,
 			event_types.invitee_question, event_types.invitee_question_default, event_types.timezone,
 			event_types.duration_minutes, event_types.slot_interval_minutes,
 			event_types.buffer_before_minutes, event_types.buffer_after_minutes,
@@ -183,7 +199,7 @@ func (r BookingRepository) ListEventConfigsByPageSlug(pageSlug string) ([]bookin
 func (r BookingRepository) LoadEventConfigByPageSlug(pageSlug, eventSlug string) (booking.EventConfig, error) {
 	var id int64
 	row := r.db.QueryRow(
-		`SELECT event_types.id, pages.slug, users.uid, event_types.slug, event_types.name, event_types.description,
+		`SELECT event_types.id, pages.slug, users.uid, event_types.slug, event_types.name, event_types.description, event_types.location,
 			event_types.invitee_question, event_types.invitee_question_default, event_types.timezone,
 			event_types.duration_minutes, event_types.slot_interval_minutes,
 			event_types.buffer_before_minutes, event_types.buffer_after_minutes,
@@ -234,6 +250,7 @@ func scanEventConfigRow(scanner eventConfigScanner, id *int64) (booking.EventCon
 		&config.Slug,
 		&config.Name,
 		&config.Description,
+		&config.Location,
 		&config.InviteeQuestion,
 		&config.InviteeQuestionDefault,
 		&config.Timezone,

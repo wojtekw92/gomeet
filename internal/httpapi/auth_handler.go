@@ -21,6 +21,7 @@ type authRepository interface {
 	LoadSession(tokenHash string, now time.Time) (auth.CurrentUser, error)
 	DeleteSession(tokenHash string) error
 	UserCanAccessPage(userID int64, pageSlug string) (bool, error)
+	FirstAccessiblePageSlug(userID int64) (string, error)
 }
 
 func newSetupHandler(repo authRepository, secureCookies bool) http.Handler {
@@ -87,11 +88,24 @@ func handleSetupPost(w http.ResponseWriter, r *http.Request, repo authRepository
 func newLoginHandler(repo authRepository, secureCookies bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next := safeNext(r.URL.Query().Get("next"))
-		if next == "" {
-			next = "/app/pages/default/workspace"
-		}
 		switch r.Method {
 		case http.MethodGet:
+			if r.URL.Query().Get("workspace") == "missing" {
+				_ = webui.LoginPage("No workspace is assigned to this account. Ask an admin to add one.", "").Render(r.Context(), w)
+				return
+			}
+			if next == "" {
+				if user, ok := loadCurrentUser(r, repo); ok {
+					workspacePath, err := defaultWorkspacePath(repo, user)
+					if err != nil {
+						w.WriteHeader(http.StatusInternalServerError)
+						_ = webui.LoginPage("Could not determine workspace.", "").Render(r.Context(), w)
+						return
+					}
+					http.Redirect(w, r, workspacePath, http.StatusSeeOther)
+					return
+				}
+			}
 			_ = webui.LoginPage("", url.QueryEscape(next)).Render(r.Context(), w)
 		case http.MethodPost:
 			handleLoginPost(w, r, repo, next, secureCookies)
@@ -113,6 +127,14 @@ func handleLoginPost(w http.ResponseWriter, r *http.Request, repo authRepository
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = webui.LoginPage("Invalid email or password.", url.QueryEscape(next)).Render(r.Context(), w)
 		return
+	}
+	if next == "" {
+		next, err = defaultWorkspacePath(repo, user)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = webui.LoginPage("Could not determine workspace.", "").Render(r.Context(), w)
+			return
+		}
 	}
 	if !createBrowserSession(w, repo, user.ID, secureCookies) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -238,8 +260,23 @@ func pageSlugFromWorkspacePath(path string) string {
 	return ""
 }
 
+func defaultWorkspacePath(repo authRepository, user auth.CurrentUser) (string, error) {
+	pageSlug := "default"
+	if !user.IsAdmin {
+		var err error
+		pageSlug, err = repo.FirstAccessiblePageSlug(user.ID)
+		if err != nil {
+			return "", err
+		}
+		if pageSlug == "" {
+			return "/login?workspace=missing", nil
+		}
+	}
+	return "/app/pages/" + url.PathEscape(pageSlug) + "/workspace", nil
+}
+
 func safeNext(next string) string {
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) || strings.Contains(strings.ToLower(next), "%5c") {
 		return ""
 	}
 	return next

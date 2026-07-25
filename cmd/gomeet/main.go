@@ -25,7 +25,12 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-var version = "development"
+var (
+	version = "development"
+	commit  = "unknown"
+)
+
+const minPasswordLength = 8
 
 type config struct {
 	Addr                             string
@@ -53,17 +58,26 @@ func main() {
 		log.Fatalf("open database: %v", err)
 	}
 	defer db.Close()
-	if len(os.Args) > 1 && os.Args[1] == "bootstrap-admin" {
-		if err := runBootstrapAdmin(db, os.Args[2:]); err != nil {
-			log.Fatalf("bootstrap admin: %v", err)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "bootstrap-admin":
+			if err := runBootstrapAdmin(db, os.Args[2:]); err != nil {
+				log.Fatalf("bootstrap admin: %v", err)
+			}
+			return
+		case "reset-password":
+			if err := runResetPassword(db, os.Args[2:]); err != nil {
+				log.Fatalf("reset password: %v", err)
+			}
+			return
 		}
-		return
 	}
 
 	sender, err := emailSender(config)
 	if err != nil {
 		log.Fatalf("create email sender: %v", err)
 	}
+	emailWorkerDisabled := shouldDisableEmailWorker(config)
 	repo := sqlite.NewBookingRepository(db)
 	repo.EmailDeliveryStaleTimeout = config.EmailDeliveryStaleTimeout
 	status := &workerStatus{}
@@ -72,10 +86,11 @@ func main() {
 		PublicURL:                        config.PublicURL,
 		SecureCookies:                    config.SecureCookies,
 		SMTPConfigured:                   config.SMTPEnabled,
-		Version:                          version,
-		EmailWorkerDisabled:              config.EmailWorkerDisabled,
+		Version:                          buildVersion(),
+		EmailWorkerDisabled:              emailWorkerDisabled,
 		EmailWorkerInterval:              config.EmailWorkerInterval,
 		EmailWorkerBatchSize:             config.EmailWorkerBatchSize,
+		EmailDeliveryStaleTimeout:        config.EmailDeliveryStaleTimeout,
 		EmailWorkerLastRun:               status.lastEmailRun,
 		PendingPaidBookingExpiryInterval: config.PendingPaidBookingExpiryInterval,
 		PendingPaidBookingExpiryLastRun:  status.lastExpiryRun,
@@ -89,6 +104,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	expiryDone := app.StartPendingPaidBookingExpiryWithStatus(ctx, repo, config.PendingPaidBookingExpiryInterval, status.recordExpiryRun)
+	config.EmailWorkerDisabled = emailWorkerDisabled
 	emailWorkerDone := startEmailWorker(ctx, email.NewProcessor(sender, repo), config, status.recordEmailRun)
 
 	log.Printf("listening on %s", config.Addr)
@@ -99,6 +115,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("serve http: %v", err)
 	}
+}
+
+func buildVersion() string {
+	return fmt.Sprintf("%s (%s)", version, commit)
+}
+
+func shouldDisableEmailWorker(config config) bool {
+	return config.EmailWorkerDisabled || !config.SMTPEnabled
 }
 
 type workerStatus struct {
@@ -184,6 +208,9 @@ func runBootstrapAdmin(db *sql.DB, args []string) error {
 	if values["-email"] == "" || values["-name"] == "" || values["-password"] == "" {
 		return fmt.Errorf("usage: gomeet bootstrap-admin -email EMAIL -name NAME -password PASSWORD")
 	}
+	if len(values["-password"]) < minPasswordLength {
+		return fmt.Errorf("password must be at least %d characters", minPasswordLength)
+	}
 	if err := sqlite.Migrate(db); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
 	}
@@ -195,6 +222,40 @@ func runBootstrapAdmin(db *sql.DB, args []string) error {
 		return err
 	}
 	fmt.Printf("created admin %s\n", values["-email"])
+	return nil
+}
+
+func runResetPassword(db *sql.DB, args []string) error {
+	values := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		if i+1 >= len(args) {
+			return fmt.Errorf("missing value for %s", args[i])
+		}
+		switch args[i] {
+		case "-email", "-password":
+			values[args[i]] = args[i+1]
+			i++
+		default:
+			return fmt.Errorf("unknown argument %s", args[i])
+		}
+	}
+	if values["-email"] == "" || values["-password"] == "" {
+		return fmt.Errorf("usage: gomeet reset-password -email EMAIL -password PASSWORD")
+	}
+	if len(values["-password"]) < minPasswordLength {
+		return fmt.Errorf("password must be at least %d characters", minPasswordLength)
+	}
+	if err := sqlite.Migrate(db); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
+	hash, err := auth.HashPassword(values["-password"])
+	if err != nil {
+		return err
+	}
+	if err := sqlite.NewBookingRepository(db).ResetPassword(values["-email"], hash); err != nil {
+		return err
+	}
+	fmt.Printf("password reset for %s\n", values["-email"])
 	return nil
 }
 

@@ -13,10 +13,18 @@ type adminEmailTestRequest struct {
 }
 
 func NewAdminEmailTestHandler(notifier *email.Notifier) http.Handler {
+	return newAdminEmailTestHandler(notifier, true)
+}
+
+func newAdminEmailTestHandler(notifier *email.Notifier, smtpConfigured bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
 			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if !smtpConfigured {
+			writeJSONError(w, http.StatusServiceUnavailable, "smtp_unconfigured", "SMTP is not configured")
 			return
 		}
 
@@ -38,7 +46,7 @@ func NewAdminEmailTestHandler(notifier *email.Notifier) http.Handler {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "sent"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "queued"})
 	})
 }
 

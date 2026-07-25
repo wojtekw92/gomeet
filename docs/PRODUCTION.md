@@ -44,7 +44,7 @@ The lightweight Docker release smoke gate is:
 scripts/docker-smoke.sh
 ```
 
-It uses an isolated Compose project and named volume, maps host port `18080` by default, waits for the Compose healthcheck to become `healthy`, verifies `/healthz` and `/readyz`, and checks that `/data/gomeet.db` exists. It then bootstraps the first admin, creates an event, books a public slot, verifies the success/manage pages and that the slot is no longer offered, creates a paid hold, submits a payment reference, confirms payment through the authenticated workspace admin path, and verifies the paid/confirmed state plus customer/host notification delivery rows. The smoke disables the email worker inside the isolated container to avoid background delivery races if queued rows are introduced. It restarts the service and verifies both the database-backed workflow state and a marker file in `/data` survived. The script removes the isolated project volume on exit and prints Compose status/logs on failure.
+It uses an isolated Compose project and named volume, maps host port `18080` by default, waits for the Compose healthcheck to become `healthy`, verifies `/healthz` and `/readyz`, and checks that `/data/gomeet.db` exists. It then bootstraps the first admin, creates an event, books a public slot, verifies the success/manage pages and that the slot is no longer offered, creates a paid hold, submits a payment reference, confirms payment through the authenticated workspace admin path, and verifies customer/host notifications are queued. SMTP is intentionally absent in this isolated smoke, so the worker remains disabled and queued messages are preserved rather than falsely marked sent. It restarts the service and verifies both the database-backed workflow state and a marker file in `/data` survived. The script removes the isolated project volume on exit and prints Compose status/logs on failure.
 
 For release backup/restore evidence on the Compose deployment path, run:
 
@@ -54,10 +54,10 @@ scripts/docker-smoke.sh --backup-restore
 
 This mode uses the same isolated project and volume, creates a SQLite online backup from the running container, restores it back into that test volume, then verifies `/healthz`, `/readyz`, `/data/gomeet.db`, the marker file, and the smoke-created booking/admin data after restore. Set `GOMEET_SMOKE_ARTIFACT_DIR=.release-artifacts/<name>` if you want to keep the generated `gomeet-smoke-backup.db` evidence artifact; `.release-artifacts/` and SQLite database files are ignored by Git.
 
-Create the first admin at `/setup` or with:
+Create the first admin at `/setup` or with the CLI. Generate a unique strong password with a password manager, replace the placeholder below, and do not use the placeholder literally:
 
 ```bash
-docker compose exec gomeet gomeet bootstrap-admin -email admin@example.com -name Admin -password 'change-me'
+docker compose exec gomeet gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'
 ```
 
 The compose file publishes only on `127.0.0.1`, so GoMeet is not exposed directly on all interfaces. Keep it behind an HTTPS reverse proxy.
@@ -70,11 +70,15 @@ Build one Linux binary and run it under systemd:
 go test ./...
 go build -o gomeet ./cmd/gomeet
 sudo useradd --system --home /var/lib/gomeet --shell /usr/sbin/nologin gomeet
-sudo install -d -o gomeet -g gomeet /opt/gomeet /var/lib/gomeet
+sudo install -d -o root -g root -m 0755 /opt/gomeet
+sudo install -d -o gomeet -g gomeet -m 0700 /var/lib/gomeet
+sudo install -d -o root -g root -m 0700 /etc/gomeet
 sudo install -o root -g root -m 0755 gomeet /opt/gomeet/gomeet
+sudo install -o root -g root -m 0600 /dev/null /etc/gomeet/gomeet.env
+sudoedit /etc/gomeet/gomeet.env
 ```
 
-Environment file, for example `/etc/gomeet/gomeet.env`:
+Environment file contents for `/etc/gomeet/gomeet.env`:
 
 ```env
 GOMEET_ADDR=127.0.0.1:8080
@@ -105,6 +109,7 @@ Wants=network-online.target
 [Service]
 User=gomeet
 Group=gomeet
+UMask=0077
 EnvironmentFile=/etc/gomeet/gomeet.env
 ExecStart=/opt/gomeet/gomeet
 WorkingDirectory=/var/lib/gomeet
@@ -130,11 +135,13 @@ curl http://127.0.0.1:8080/readyz
 
 Use `/healthz` for lightweight process liveness. Use `/readyz` for readiness; it returns ready only when SQLite responds and migrations are at the expected version. After sign-in, `/admin/status` shows DB and migration readiness, unsafe production config warnings, email queue age/stale in-progress counts, last email success/failure by kind and recipient, worker freshness, paid holds, and calendar sync warnings/failures.
 
-Create the first admin at `/setup` or with:
+Create the first admin at `/setup` or with a password-manager-generated unique password:
 
 ```bash
-/opt/gomeet/gomeet bootstrap-admin -email admin@example.com -name Admin -password 'change-me'
+/opt/gomeet/gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'
 ```
+
+Reset an existing admin password from a trusted operator shell with `gomeet reset-password -email EMAIL -password PASSWORD`. Replace `PASSWORD` with a newly generated unique password; command-line arguments may be recorded in shell history or visible to local processes.
 
 ## HTTPS Reverse Proxy
 
@@ -159,7 +166,7 @@ The same upstream works for Docker Compose because `compose.yaml` binds the cont
 
 ## Email Delivery Worker
 
-Booking emails are still sent synchronously during the booking/cancellation request. SMTP sends use a bounded 30 second timeout and honor request or worker context deadlines where practical. If SMTP send fails or times out, GoMeet queues the full message and the in-process email worker retries it later.
+Booking, cancellation, guest, payment, and test emails are queued in SQLite during the request. The in-process worker sends queued messages through SMTP with a bounded 30 second timeout and retries failures later.
 
 Email delivery is at-least-once, not exactly-once. The worker marks a row `in_progress`, sends through SMTP, then marks the row `sent`. If SMTP accepts the message but GoMeet crashes or cannot update SQLite before marking it sent, the stale `in_progress` row can be reclaimed and sent again. Operators should treat duplicate booking, cancellation, guest, payment, or test emails as possible during retry/crash recovery and use SMTP provider logs plus `/admin/status` when investigating.
 
@@ -167,7 +174,7 @@ Before sharing beta booking links, configure SMTP and make a real test booking f
 
 Configure the worker with:
 
-- `GOMEET_EMAIL_WORKER_DISABLED=true` to disable retries.
+- `GOMEET_EMAIL_WORKER_DISABLED=true` to disable queued email delivery.
 - `GOMEET_EMAIL_WORKER_INTERVAL=30s` to control polling frequency.
 - `GOMEET_EMAIL_WORKER_BATCH_SIZE=10` to control the maximum deliveries claimed per tick.
 - `GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m` to reclaim sends left `in_progress` after a stale worker attempt.
@@ -364,7 +371,7 @@ Booking manage/cancel/reschedule links and guest decline links are bearer-token 
 Public booking and slot routes are intentionally unauthenticated. Abuse mitigation should be layered:
 
 - Keep Cloudflare or another edge proxy/WAF in front for bot challenges, IP reputation, and request filtering.
-- Rate-limit at the proxy in addition to GoMeet's in-process fixed-window limiter.
+- Treat per-client edge rate limiting as authoritative. Behind a reverse proxy, GoMeet derives the limiter identity from `RemoteAddr` and therefore sees the proxy address rather than each original client.
 - Avoid exposing the origin directly; bind GoMeet to `127.0.0.1` or firewall the port.
 - Monitor sudden spikes in booking attempts, test emails, or repeated slot scans.
 - Use event availability, min notice, max future, and manual payment holds to reduce operational damage from unwanted bookings.
@@ -373,13 +380,17 @@ Calendar sync fetches external iCal URLs and blocks localhost/private/link-local
 
 - `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD=24h` controls when an enabled calendar source is reported stale in `/admin/status`; it accepts Go duration values such as `6h` or `48h`.
 
+## Beta Personal Data Retention
+
+GoMeet does not automate personal-data retention or deletion. Collect only booking data needed for the beta, publish a short retention period, and regularly remove data that is no longer needed through a tested operator-controlled process. Handle deletion requests manually, record completion, and expire backups containing deleted data according to the same documented schedule.
+
 ## Known MVP Limitations
 
 - Manual payment is the only payment provider; payment is not verified automatically.
 - Pending payment expiry has a background worker, with opportunistic expiry as a backup when relevant pages and APIs are used.
 - Calendar sync imports VEVENT busy windows from iCal sources and expands simple daily, weekly, and monthly RRULE recurrences within the sync range. More advanced recurrence rules are not supported.
 - There is no Playwright/Selenium/Cypress suite; use the dependency-free Chrome smoke runner when Chrome is available, or the manual checklist in `docs/BROWSER_SMOKE.md`.
-- Email delivery is direct SMTP only; delivery tracking depends on provider logs and app logs.
+- Email delivery uses an at-least-once SQLite queue; retries or crash recovery can produce duplicate messages.
 - SQLite is the production database; plan backups, restore drills, and single-writer deployment accordingly.
-- Rate limiting is in-process, so use an edge proxy for distributed or multi-instance protection.
+- In-process rate limiting sees the reverse proxy address, so authoritative per-client limits must be enforced at the edge.
 - Docker Compose and systemd deployment paths are provided, but there is no separate migration orchestration; migrations run at app startup.

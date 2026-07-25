@@ -25,7 +25,7 @@ func TestCreateBookingSavesValidatedSlot(t *testing.T) {
 		CustomerEmail:  " ada@example.com ",
 		CustomerPhone:  " +48123123123 ",
 		CustomerNotes:  " Please cover the project scope. ",
-		GuestEmails:    []string{" grace@example.com ", "ada@example.com", ""},
+		GuestEmails:    []string{" grace@example.com ", "ada@example.com"},
 		Repository:     repo,
 		Now:            func() time.Time { return createdAt },
 		NewUID:         func() (string, error) { return "booking_uid", nil },
@@ -229,6 +229,28 @@ func TestCreateBookingRejectsMissingCustomerFields(t *testing.T) {
 		Repository:   repo,
 	})
 	assertErrorContains(t, err, "customer email is required")
+}
+
+func TestCreateBookingRejectsInvalidCustomerInputBeforeSaving(t *testing.T) {
+	loc := mustLoadLocation(t, "Europe/Warsaw")
+	date := time.Date(2026, time.January, 12, 0, 0, 0, 0, loc)
+	slots := defaultSlotRequest(loc, date)
+	slots.Availability = []AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}}
+	repo := &recordingBookingRepository{}
+
+	_, err := CreateBooking(CreateBookingRequest{
+		Slot: BookingSlotRequest{
+			Slots:   slots,
+			StartAt: time.Date(2026, time.January, 12, 9, 0, 0, 0, loc),
+		},
+		CustomerName:  "Ada Lovelace",
+		CustomerEmail: "not-an-email",
+		Repository:    repo,
+	})
+	assertErrorContains(t, err, "customer email must be a valid email address")
+	if len(repo.saved) != 0 {
+		t.Fatalf("saved %d bookings, want 0", len(repo.saved))
+	}
 }
 
 func TestRescheduleBookingValidatesNewSlotAndPreservesBookingFields(t *testing.T) {

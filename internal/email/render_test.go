@@ -23,6 +23,9 @@ func TestRenderBookingConfirmation(t *testing.T) {
 	if !strings.Contains(msg.TextBody, "Your booking has been confirmed.") {
 		t.Fatalf("confirmation body missing status: %q", msg.TextBody)
 	}
+	if !strings.Contains(msg.TextBody, "Location: Video call") {
+		t.Fatalf("confirmation body missing location: %q", msg.TextBody)
+	}
 	if len(msg.Attachments) != 1 {
 		t.Fatalf("expected one attachment, got %d", len(msg.Attachments))
 	}
@@ -35,6 +38,9 @@ func TestRenderBookingConfirmation(t *testing.T) {
 	}
 	if !strings.Contains(string(attachment.Data), "METHOD:REQUEST") {
 		t.Fatalf("ical missing request method: %s", string(attachment.Data))
+	}
+	if !strings.Contains(string(attachment.Data), "LOCATION:Video call") {
+		t.Fatalf("ical missing location: %s", string(attachment.Data))
 	}
 }
 
@@ -107,8 +113,14 @@ func TestRenderBookingCancellation(t *testing.T) {
 	if !strings.Contains(msg.TextBody, "Your booking has been cancelled.") {
 		t.Fatalf("cancellation body missing status: %q", msg.TextBody)
 	}
+	if !strings.Contains(msg.TextBody, "Location: Video call") {
+		t.Fatalf("cancellation body missing location: %q", msg.TextBody)
+	}
 	if !strings.Contains(string(msg.Attachments[0].Data), "STATUS:CANCELLED") {
 		t.Fatalf("ical missing cancelled status: %s", string(msg.Attachments[0].Data))
+	}
+	if !strings.Contains(string(msg.Attachments[0].Data), "LOCATION:Video call") {
+		t.Fatalf("cancellation ical missing location: %s", string(msg.Attachments[0].Data))
 	}
 }
 
@@ -126,6 +138,7 @@ func TestRenderHostBookingNotificationIncludesPaymentAndWorkspaceDetails(t *test
 		PaymentDeadline:     start.Add(-time.Hour),
 		PaymentReference:    "transfer ABC-123",
 		PaymentInstructions: "Use transfer title INV-123.",
+		Location:            "Room 4 or https://meet.example.com/intro",
 		WorkspaceURL:        "https://meet.example.com/app/pages/sales/workspace/bookings/uid_1",
 	})
 	if err != nil {
@@ -135,7 +148,7 @@ func TestRenderHostBookingNotificationIncludesPaymentAndWorkspaceDetails(t *test
 	if msg.Subject != "Booking pending hold: Consultation" || len(msg.To) != 1 || msg.To[0] != "host@example.com" {
 		t.Fatalf("message = %#v, want host pending payment subject and recipient", msg)
 	}
-	for _, want := range []string{"Booking state: pending hold.", "Payment deadline:", "Payment reference: transfer ABC-123", "Payment instructions: Use transfer title INV-123.", "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1"} {
+	for _, want := range []string{"Booking state: pending hold.", "Location: Room 4 or https://meet.example.com/intro", "Payment deadline:", "Payment reference: transfer ABC-123", "Payment instructions: Use transfer title INV-123.", "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1"} {
 		if !strings.Contains(msg.TextBody, want) {
 			t.Fatalf("host notification missing %q: %q", want, msg.TextBody)
 		}
