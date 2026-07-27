@@ -26,6 +26,8 @@ GOMEET_EMAIL_WORKER_DISABLED=false
 GOMEET_EMAIL_WORKER_INTERVAL=30s
 GOMEET_EMAIL_WORKER_BATCH_SIZE=10
 GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m
+GOMEET_CALENDAR_SYNC_INTERVAL=15m
+GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD=24h
 ```
 
 Start and verify:
@@ -90,6 +92,8 @@ GOMEET_EMAIL_WORKER_DISABLED=false
 GOMEET_EMAIL_WORKER_INTERVAL=30s
 GOMEET_EMAIL_WORKER_BATCH_SIZE=10
 GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m
+GOMEET_CALENDAR_SYNC_INTERVAL=15m
+GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD=24h
 
 GOMEET_SMTP_HOST=smtp.example.com
 GOMEET_SMTP_PORT=587
@@ -160,9 +164,25 @@ meet.example.com {
 }
 ```
 
+Traefik labels for a container-network deployment:
+
+```yaml
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.gomeet.rule=Host(`meet.example.com`)
+  - traefik.http.routers.gomeet.entrypoints=websecure
+  - traefik.http.routers.gomeet.tls=true
+  - traefik.http.routers.gomeet.tls.certresolver=letsencrypt
+  - traefik.http.services.gomeet.loadbalancer.server.port=8080
+```
+
+Put Traefik and GoMeet on the same private Docker network and proxy to the container port. Traefik preserves the original `Host` by default. GoMeet does not use `X-Forwarded-Proto` or `X-Forwarded-For` as trusted application inputs, so `GOMEET_PUBLIC_URL` is required behind TLS termination and authoritative per-client rate limiting belongs at the proxy.
+
 The same upstream works for Docker Compose because `compose.yaml` binds the container port to `127.0.0.1:8080` on the host. If the reverse proxy runs in another container network, do not publish the app publicly; put both services on a private Docker network and proxy to `http://gomeet:8080` instead.
 
 `GOMEET_PUBLIC_URL` is used in email links such as booking manage/cancel URLs. If it is wrong, customers receive broken or non-HTTPS links. `GOMEET_SECURE_COOKIES=true` marks session cookies as HTTPS-only; enable it whenever users access the service over HTTPS.
+
+One GoMeet instance supports one canonical public origin. Multiple workspaces use paths under that origin, not separate workspace domains. Redirect alias domains to `GOMEET_PUBLIC_URL`; do not serve one instance as several active canonical domains because origin checks, host-only session cookies, and generated links will be inconsistent. Use separate GoMeet instances and databases when independent domains must remain active.
 
 ## Email Delivery Worker
 
@@ -376,9 +396,10 @@ Public booking and slot routes are intentionally unauthenticated. Abuse mitigati
 - Monitor sudden spikes in booking attempts, test emails, or repeated slot scans.
 - Use event availability, min notice, max future, and manual payment holds to reduce operational damage from unwanted bookings.
 
-Calendar sync fetches external iCal URLs and blocks localhost/private/link-local targets, hosts whose DNS resolves to private/link-local IPs, redirects to blocked hosts, and private/link-local IPs returned at dial time. Responses are read through a bounded HTTP client. Recurrence expansion is capped per event. Still keep outbound egress controls at the host or network layer. The workspace can manage multiple named iCal sources for the current host and sync one source or all enabled sources manually. There is no periodic calendar sync worker yet, so imported busy time can become stale until an operator runs sync again. Check the workspace calendar panel and `/admin/status` for enabled sources that have never synced successfully, whose last manual sync failed, or whose last successful sync is older than the freshness threshold. `/admin/status` shows last successful sync separately from last failed sync.
+Calendar sync fetches external iCal URLs and blocks localhost/private/link-local targets, hosts whose DNS resolves to private/link-local IPs, redirects to blocked hosts, and private/link-local IPs returned at dial time. Responses are read through a bounded HTTP client. Recurrence expansion is capped per event. Still keep outbound egress controls at the host or network layer. Enabled sources sync once during startup and then every `GOMEET_CALENDAR_SYNC_INTERVAL`, default `15m`; set `0s` to disable the worker. Manual Sync now controls remain available. Check the workspace calendar panel and `/admin/status` for worker health, sources that have never synced successfully, recent failures, or stale successful imports.
 
 - `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD=24h` controls when an enabled calendar source is reported stale in `/admin/status`; it accepts Go duration values such as `6h` or `48h`.
+- `GOMEET_CALENDAR_SYNC_INTERVAL=15m` controls the automatic worker and accepts Go duration values such as `5m` or `1h`; set `0s` to disable it.
 
 ## Beta Personal Data Retention
 

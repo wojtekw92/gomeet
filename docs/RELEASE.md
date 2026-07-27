@@ -165,6 +165,16 @@ SMTP evidence:
 - At-least-once email semantics reviewed with operators; duplicates after SMTP success plus app/DB failure are acceptable for this release:
 - Provider logs checked for bounces/suppression:
 
+Calendar sync evidence:
+
+- `GOMEET_CALENDAR_SYNC_INTERVAL` and `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` reviewed.
+- Calendar sync worker status, interval, last run, and freshness checked in `/admin/status`.
+- One real public HTTPS iCal source completed `Sync now` successfully.
+- Imported busy time removed the corresponding public booking slots.
+- Automatic synchronization advanced the source's last successful sync without operator action.
+- A restart triggered the startup synchronization run.
+- One failing source was recorded without blocking another enabled source.
+
 Backup and restore evidence:
 
 - Backup method used: stopped file copy with `gomeet.db`, `gomeet.db-wal`, and `gomeet.db-shm`, or SQLite `.backup`.
@@ -199,3 +209,5 @@ Rollback notes:
 - Rollback notes are written and reviewed.
 - `GOMEET_PUBLIC_URL` is the public HTTPS origin.
 - `GOMEET_SECURE_COOKIES=true` when users access the service over HTTPS.
+- Additional hostnames redirect to the canonical `GOMEET_PUBLIC_URL`; one instance is not served as multiple active canonical domains.
+- Reverse-proxy per-client rate limiting is configured because the in-process limiter sees the proxy address.

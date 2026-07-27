@@ -133,8 +133,15 @@ func (n Notifier) SendTest(ctx context.Context, to string) error {
 
 func (n Notifier) sendBooking(ctx context.Context, kind string, config booking.EventConfig, b booking.Booking, manageURL string, render func(BookingEmailData) (Message, error)) {
 	attendees := bookingAttendees(b)
+	organizerEmail := strings.TrimSpace(b.OrganizerEmail)
+	if organizerEmail == "" {
+		organizerEmail = strings.TrimSpace(config.OrganizerEmail)
+	}
 	customerData := BookingEmailData{
 		BookingUID:     b.UID,
+		OrganizerEmail: organizerEmail,
+		Sequence:       b.Sequence,
+		DTStamp:        time.Now().UTC(),
 		EventName:      config.Name,
 		CustomerName:   b.CustomerName,
 		CustomerEmail:  b.CustomerEmail,

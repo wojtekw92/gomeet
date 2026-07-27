@@ -76,6 +76,9 @@ func TestEventBookingUsesPersistedConfig(t *testing.T) {
 	if repo.saved[0].EventSlug != "intro-call" {
 		t.Fatalf("event slug = %q, want intro-call", repo.saved[0].EventSlug)
 	}
+	if repo.saved[0].OrganizerEmail != "host@example.com" || repo.saved[0].Sequence != 0 {
+		t.Fatalf("organizer/sequence = %q/%d, want host@example.com/0", repo.saved[0].OrganizerEmail, repo.saved[0].Sequence)
+	}
 }
 
 func TestEventBookingUsesPublicURLForManageURL(t *testing.T) {
@@ -406,12 +409,13 @@ func TestEventHandlersMethodNotAllowedIncludesAllowHeader(t *testing.T) {
 
 func publicEventConfig() booking.EventConfig {
 	return booking.EventConfig{
-		Slug:         "intro-call",
-		Name:         "Intro Call",
-		Timezone:     "Europe/Warsaw",
-		Duration:     30 * time.Minute,
-		SlotInterval: 30 * time.Minute,
-		MaxFuture:    10 * 365 * 24 * time.Hour,
-		Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
+		OrganizerEmail: "host@example.com",
+		Slug:           "intro-call",
+		Name:           "Intro Call",
+		Timezone:       "Europe/Warsaw",
+		Duration:       30 * time.Minute,
+		SlotInterval:   30 * time.Minute,
+		MaxFuture:      10 * 365 * 24 * time.Hour,
+		Availability:   []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
 	}
 }

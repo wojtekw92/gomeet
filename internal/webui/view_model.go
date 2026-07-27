@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,8 @@ type PublicRepository interface {
 
 type Workspace struct {
 	PageSlug          string
+	WorkspaceName     string
+	WorkspaceOptions  []WorkspaceOption
 	Date              string
 	EventCount        string
 	ReadinessTitle    string
@@ -52,9 +55,11 @@ type Workspace struct {
 	Preview           Preview
 	PreviewURL        string
 	Scheduled         []ScheduledBooking
+	ScheduledDays     []ScheduledDay
 	PendingHolds      []ScheduledBooking
 	ScheduledView     string
 	ScheduledTitle    string
+	ScheduledTimezone string
 	ScheduledEmpty    string
 	ScheduledWeekURL  string
 	ScheduledMonthURL string
@@ -63,6 +68,13 @@ type Workspace struct {
 	ScheduledUpcoming string
 	Calendar          CalendarSync
 	CanManageAdmin    bool
+}
+
+type WorkspaceOption struct {
+	Slug    string
+	Name    string
+	URL     string
+	Current bool
 }
 
 type CalendarSync struct {
@@ -126,6 +138,7 @@ type EventForm struct {
 	BufferAfterMinutes  string
 	MinNoticeMinutes    string
 	MaxFutureMinutes    string
+	MaxFutureDays       string
 	Paid                bool
 	PriceCents          string
 	Currency            string
@@ -138,6 +151,7 @@ type EventForm struct {
 type AvailabilityDay struct {
 	Weekday string
 	Rows    []AvailabilityFormRow
+	Enabled bool
 }
 
 type AvailabilityFormRow struct {
@@ -160,8 +174,13 @@ type PreviewEvent struct {
 type ScheduledBooking struct {
 	UID              string
 	Customer         string
+	CustomerEmail    string
 	Event            string
 	Time             string
+	Date             string
+	DateLabel        string
+	StartTime        string
+	EndTime          string
 	Status           string
 	StatusLabel      string
 	Payment          string
@@ -172,6 +191,16 @@ type ScheduledBooking struct {
 	ConfirmAction    string
 	CanCancel        bool
 	CanConfirm       bool
+}
+
+type ScheduledDay struct {
+	Date         string
+	Label        string
+	Weekday      string
+	DayNumber    string
+	CurrentMonth bool
+	Today        bool
+	Meetings     []ScheduledBooking
 }
 
 type BookingDetailPage struct {
@@ -293,6 +322,7 @@ type WeekCalendar struct {
 
 type CalendarDay struct {
 	Date         string
+	Label        string
 	DayNumber    string
 	Weekday      string
 	URL          string
@@ -311,9 +341,11 @@ type WeekDay struct {
 }
 
 type SlotSelector struct {
-	Date  string
-	Slots []SlotOption
-	Error string
+	Date      string
+	DateLabel string
+	Timezone  string
+	Slots     []SlotOption
+	Error     string
 }
 
 type SlotOption struct {
@@ -407,51 +439,125 @@ type PublicErrorPage struct {
 }
 
 type AdminUsersPage struct {
-	Users   []auth.ManagedUser
-	Pages   []auth.ManagedPage
-	Message string
-	Error   string
+	Users           []auth.ManagedUser
+	Pages           []auth.ManagedPage
+	UserCount       int
+	LoginUserCount  int
+	AdminCount      int
+	WorkspaceCount  int
+	MembershipCount int
+	CurrentUserUID  string
+	WorkspaceURL    string
+	StatusURL       string
+	ActionURL       string
+	Form            AdminUsersForm
+	Message         string
+	Error           string
+}
+
+type AdminUsersForm struct {
+	Action     string
+	Context    string
+	Email      string
+	Name       string
+	IsAdmin    bool
+	PageSlug   string
+	PageName   string
+	UserUID    string
+	MemberRole string
+}
+
+func NewAdminUsersPage(users []auth.ManagedUser, pages []auth.ManagedPage, form AdminUsersForm, message, errorText string) AdminUsersPage {
+	visibleUsers := make([]auth.ManagedUser, 0, len(users))
+	adminCount := 0
+	loginUserCount := 0
+	for _, user := range users {
+		if isSystemManagedUser(user.UID, user.Email) {
+			continue
+		}
+		visibleUsers = append(visibleUsers, user)
+		if user.IsAdmin {
+			adminCount++
+		}
+		if user.HasPassword {
+			loginUserCount++
+		}
+	}
+
+	visiblePages := make([]auth.ManagedPage, 0, len(pages))
+	membershipCount := 0
+	for _, page := range pages {
+		visibleMembers := make([]auth.PageMember, 0, len(page.Members))
+		for _, member := range page.Members {
+			if isSystemManagedUser(member.UserUID, member.Email) {
+				continue
+			}
+			visibleMembers = append(visibleMembers, member)
+		}
+		page.Members = visibleMembers
+		membershipCount += len(visibleMembers)
+		visiblePages = append(visiblePages, page)
+	}
+
+	return AdminUsersPage{
+		Users:           visibleUsers,
+		Pages:           visiblePages,
+		UserCount:       len(visibleUsers),
+		LoginUserCount:  loginUserCount,
+		AdminCount:      adminCount,
+		WorkspaceCount:  len(visiblePages),
+		MembershipCount: membershipCount,
+		Form:            form,
+		Message:         message,
+		Error:           errorText,
+	}
 }
 
 type AdminStatusPage struct {
-	DatabaseStatus        string
-	MigrationVersion      string
-	MigrationStatus       string
-	BuildInfo             string
-	PublicURLStatus       string
-	SecureCookiesStatus   string
-	SMTPStatus            string
-	EmailTestRecipient    string
-	ProductionWarnings    []string
-	EmailWorkerStatus     string
-	EmailWorkerConfig     string
-	EmailWorkerLastRun    string
-	EmailWorkerFreshness  string
-	PaidExpiryStatus      string
-	PaidExpiryConfig      string
-	PaidExpiryLastRun     string
-	PaidExpiryFreshness   string
-	ReadinessTitle        string
-	ReadinessCopy         string
-	Onboarding            []OnboardingChecklistItem
-	EmailCountsAvailable  bool
-	EmailPendingCount     string
-	EmailRetryableCount   string
-	EmailInProgressCount  string
-	EmailFailedCount      string
-	EmailStaleCount       string
-	EmailOldestPending    string
-	EmailOldestRetryable  string
-	EmailOldestInProgress string
-	EmailResults          []AdminEmailDeliveryResult
-	EmailResultsNote      string
-	PendingHoldsAvailable bool
-	PendingHoldsCount     string
-	CalendarFailureCount  string
-	CalendarWarnings      []AdminCalendarWarning
-	CalendarWarningsNote  string
-	CalendarFailures      []AdminCalendarFailure
-	CalendarFailuresNote  string
+	WorkspaceURL            string
+	UsersURL                string
+	DatabaseStatus          string
+	MigrationVersion        string
+	MigrationStatus         string
+	BuildInfo               string
+	PublicURLStatus         string
+	SecureCookiesStatus     string
+	SMTPStatus              string
+	EmailTestRecipient      string
+	ProductionWarnings      []string
+	EmailWorkerStatus       string
+	EmailWorkerConfig       string
+	EmailWorkerLastRun      string
+	EmailWorkerFreshness    string
+	PaidExpiryStatus        string
+	PaidExpiryConfig        string
+	PaidExpiryLastRun       string
+	PaidExpiryFreshness     string
+	CalendarWorkerStatus    string
+	CalendarWorkerConfig    string
+	CalendarWorkerLastRun   string
+	CalendarWorkerFreshness string
+	ReadinessTitle          string
+	ReadinessCopy           string
+	Onboarding              []OnboardingChecklistItem
+	EmailCountsAvailable    bool
+	EmailPendingCount       string
+	EmailRetryableCount     string
+	EmailInProgressCount    string
+	EmailFailedCount        string
+	EmailStaleCount         string
+	EmailOldestPending      string
+	EmailOldestRetryable    string
+	EmailOldestInProgress   string
+	EmailResults            []AdminEmailDeliveryResult
+	EmailResultsNote        string
+	PendingHoldsAvailable   bool
+	PendingHoldsCount       string
+	CalendarFailureCount    string
+	CalendarWarnings        []AdminCalendarWarning
+	CalendarWarningsNote    string
+	CalendarFailures        []AdminCalendarFailure
+	CalendarFailuresNote    string
 }
 
 type AdminEmailDeliveryResult struct {
@@ -508,14 +614,21 @@ func BuildWorkspaceForHostView(repo Repository, pageSlug string, date time.Time,
 	if err != nil {
 		return Workspace{}, fmt.Errorf("list page event configs: %w", err)
 	}
+	scheduledTimezone := workspaceScheduledTimezone(configs)
+	scheduledLocation := time.UTC
+	if loaded, loadErr := time.LoadLocation(scheduledTimezone); loadErr == nil {
+		scheduledLocation = loaded
+	}
+	date = time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, scheduledLocation)
 
 	workspace := Workspace{
-		PageSlug:      pageSlug,
-		Date:          date.Format("2006-01-02"),
-		EventCount:    fmt.Sprintf("%d", len(configs)),
-		Events:        make([]EventCard, 0, len(configs)),
-		PreviewURL:    "/app/pages/" + url.PathEscape(pageSlug) + "/workspace/preview",
-		ScheduledView: scheduledView,
+		PageSlug:          pageSlug,
+		Date:              date.Format("2006-01-02"),
+		EventCount:        fmt.Sprintf("%d", len(configs)),
+		Events:            make([]EventCard, 0, len(configs)),
+		PreviewURL:        "/app/pages/" + url.PathEscape(pageSlug) + "/workspace/preview",
+		ScheduledView:     scheduledView,
+		ScheduledTimezone: scheduledTimezone,
 	}
 	workspace.applyScheduledNavigation(date)
 	if strings.TrimSpace(hostUserUID) == "" && len(configs) > 0 {
@@ -567,17 +680,36 @@ func BuildWorkspaceForHostView(repo Repository, pageSlug string, date time.Time,
 		if isPendingPaymentHold(b) {
 			pendingHolds = append(pendingHolds, b)
 		}
-		workspace.Scheduled = append(workspace.Scheduled, scheduledBookingView(pageSlug, eventConfigs, b))
+		workspace.Scheduled = append(workspace.Scheduled, scheduledBookingView(pageSlug, eventConfigs, b, scheduledTimezone))
 	}
 	sort.SliceStable(pendingHolds, func(i, j int) bool {
 		return pendingHolds[i].ExpiresAt.Before(pendingHolds[j].ExpiresAt)
 	})
 	workspace.PendingHolds = make([]ScheduledBooking, 0, len(pendingHolds))
 	for _, b := range pendingHolds {
-		workspace.PendingHolds = append(workspace.PendingHolds, scheduledBookingView(pageSlug, eventConfigs, b))
+		workspace.PendingHolds = append(workspace.PendingHolds, scheduledBookingView(pageSlug, eventConfigs, b, scheduledTimezone))
 	}
+	workspace.ScheduledDays = buildScheduledDays(scheduledView, date, now.In(scheduledLocation), workspace.Scheduled)
 
 	return workspace, nil
+}
+
+func workspaceScheduledTimezone(configs []booking.EventConfig) string {
+	timezone := ""
+	for _, config := range configs {
+		candidate := strings.TrimSpace(config.Timezone)
+		if candidate == "" {
+			continue
+		}
+		if timezone == "" {
+			timezone = candidate
+			continue
+		}
+		if candidate != timezone {
+			return "UTC"
+		}
+	}
+	return fallbackString(timezone, "UTC")
 }
 
 func BuildWorkspaceOnboardingChecklist(pageSlug string, configs []booking.EventConfig, sources []CalendarSource, bookings []booking.Booking) []OnboardingChecklistItem {
@@ -619,7 +751,7 @@ func BuildWorkspaceOnboardingChecklist(pageSlug string, configs []booking.EventC
 		checklistItem("Signed-out test booking completed", "Open the public link from the event card and complete one booking as an invitee before sharing it.", bookingTested, "Verified", bookingURL),
 	}
 	if calendarUsed {
-		items = append(items, checklistItem("Calendar sync verified", "Run sync for enabled iCal sources so external busy time blocks public slots.", calendarSynced, "Verified", "#calendar-sync"))
+		items = append(items, checklistItem("Calendar sync verified", "Enabled iCal sources sync automatically. Use Sync now once to verify the feed and busy-time import.", calendarSynced, "Verified", "#calendar-sync"))
 	} else {
 		items = append(items, OnboardingChecklistItem{Label: "Calendar sync", Detail: "No enabled calendar sources saved. Add one only if external busy time should block slots.", Status: "Not needed", Done: true, URL: "#calendar-sync"})
 	}
@@ -658,7 +790,26 @@ func readinessSummary(items []OnboardingChecklistItem) (string, string) {
 	return "Ready to share", "The required launch checks are complete for this workspace."
 }
 
-func scheduledBookingView(pageSlug string, eventConfigs map[string]booking.EventConfig, b booking.Booking) ScheduledBooking {
+func onboardingComplete(items []OnboardingChecklistItem) bool {
+	for _, item := range items {
+		if !item.Done {
+			return false
+		}
+	}
+	return len(items) > 0
+}
+
+func onboardingProgress(items []OnboardingChecklistItem) string {
+	completed := 0
+	for _, item := range items {
+		if item.Done {
+			completed++
+		}
+	}
+	return fmt.Sprintf("%d of %d complete", completed, len(items))
+}
+
+func scheduledBookingView(pageSlug string, eventConfigs map[string]booking.EventConfig, b booking.Booking, timezone string) ScheduledBooking {
 	config := eventConfigs[b.EventSlug]
 	eventName := config.Name
 	if eventName == "" {
@@ -673,12 +824,20 @@ func scheduledBookingView(pageSlug string, eventConfigs map[string]booking.Event
 	if hasPayment {
 		payment = bookingPaymentLabel(b, paymentExpiry)
 	}
-	start, end := formatBookingTimes(b.Start, b.End, config.Timezone)
+	start, end := formatBookingTimes(b.Start, b.End, timezone)
+	location := bookingLocation(b.Start, timezone)
+	localStart := b.Start.In(location)
+	localEnd := b.End.In(location)
 	return ScheduledBooking{
 		UID:              b.UID,
 		Customer:         b.CustomerName,
+		CustomerEmail:    b.CustomerEmail,
 		Event:            eventName,
 		Time:             start + "-" + end,
+		Date:             localStart.Format("2006-01-02"),
+		DateLabel:        localStart.Format("Monday, 2 January"),
+		StartTime:        localStart.Format("15:04"),
+		EndTime:          localEnd.Format("15:04"),
 		Status:           b.Status,
 		StatusLabel:      bookingStatusLabel(b),
 		Payment:          payment,
@@ -689,6 +848,56 @@ func scheduledBookingView(pageSlug string, eventConfigs map[string]booking.Event
 		ConfirmAction:    "/app/pages/" + url.PathEscape(pageSlug) + "/workspace/bookings/" + url.PathEscape(b.UID) + "/confirm-payment",
 		CanCancel:        b.Status == booking.BookingStatusConfirmed || b.Status == booking.BookingStatusPending,
 		CanConfirm:       b.Status == booking.BookingStatusPending && b.PaymentStatus == booking.PaymentStatusPending && strings.TrimSpace(b.PaymentProviderID) != "",
+	}
+}
+
+func buildScheduledDays(view string, date, now time.Time, meetings []ScheduledBooking) []ScheduledDay {
+	meetingsByDate := make(map[string][]ScheduledBooking)
+	for _, meeting := range meetings {
+		meetingsByDate[meeting.Date] = append(meetingsByDate[meeting.Date], meeting)
+	}
+
+	if normalizeScheduledView(view) == "upcoming" {
+		days := make([]ScheduledDay, 0)
+		for _, meeting := range meetings {
+			if len(days) > 0 && days[len(days)-1].Date == meeting.Date {
+				continue
+			}
+			day, err := time.ParseInLocation("2006-01-02", meeting.Date, date.Location())
+			if err != nil {
+				continue
+			}
+			days = append(days, scheduledDay(day, date.Month(), now, meetingsByDate[meeting.Date]))
+		}
+		return days
+	}
+
+	start := date.AddDate(0, 0, -daysSinceMonday(date))
+	days := 7
+	month := date.Month()
+	if normalizeScheduledView(view) == "month" {
+		monthStart := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, date.Location())
+		start = monthStart.AddDate(0, 0, -daysSinceMonday(monthStart))
+		days = 42
+	}
+
+	result := make([]ScheduledDay, 0, days)
+	for i := 0; i < days; i++ {
+		day := start.AddDate(0, 0, i)
+		result = append(result, scheduledDay(day, month, now, meetingsByDate[day.Format("2006-01-02")]))
+	}
+	return result
+}
+
+func scheduledDay(day time.Time, currentMonth time.Month, now time.Time, meetings []ScheduledBooking) ScheduledDay {
+	return ScheduledDay{
+		Date:         day.Format("2006-01-02"),
+		Label:        day.Format("Monday, 2 January 2006"),
+		Weekday:      day.Format("Mon"),
+		DayNumber:    day.Format("2"),
+		CurrentMonth: day.Month() == currentMonth,
+		Today:        sameDate(day, now),
+		Meetings:     meetings,
 	}
 }
 
@@ -744,6 +953,20 @@ func normalizeScheduledView(view string) string {
 	default:
 		return "upcoming"
 	}
+}
+
+func scheduledViewLinkClass(current, target string) string {
+	if normalizeScheduledView(current) == target {
+		return "calendar-chip active-calendar-chip"
+	}
+	return "calendar-chip"
+}
+
+func scheduledViewAriaCurrent(current, target string) string {
+	if normalizeScheduledView(current) == target {
+		return "page"
+	}
+	return "false"
 }
 
 func buildCalendarSync(repo Repository, pageSlug, hostUserUID string, result CalendarSync) CalendarSync {
@@ -813,17 +1036,30 @@ func calendarSourceWarning(source calendar.Source) string {
 	}
 	if source.LastSuccessfulSyncAt.IsZero() {
 		if !source.LastFailedSyncAt.IsZero() {
-			return "Warning: the last manual sync failed and this source has never synced successfully. Availability may be stale until sync succeeds."
+			return "Warning: the last sync failed and this source has never synced successfully. Availability may be stale until automatic sync succeeds."
 		}
-		return "Warning: this enabled source has never synced. Public availability will not include this calendar until you run Sync source."
+		return "Waiting for the first automatic sync. Use Sync now to verify this source immediately."
 	}
 	if !source.LastFailedSyncAt.IsZero() && source.LastFailedSyncAt.After(source.LastSuccessfulSyncAt) {
-		return "Warning: the last manual sync failed. Availability may be stale until sync succeeds."
+		return "Warning: the last sync failed. Availability may be stale until automatic sync succeeds."
 	}
 	if source.LastSuccessfulSyncAt.Before(time.Now().UTC().Add(-24 * time.Hour)) {
 		return "Warning: the last successful sync is older than 24h. Availability may be stale until sync succeeds."
 	}
 	return ""
+}
+
+func calendarHasSyncableSources(calendar CalendarSync) bool {
+	for _, source := range calendar.Sources {
+		if source.Enabled && strings.TrimSpace(source.URL) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func calendarSourceCanSync(source CalendarSource) bool {
+	return source.Enabled && strings.TrimSpace(source.URL) != ""
 }
 
 func calendarSyncResultFailed(result string) bool {
@@ -1002,6 +1238,10 @@ func paymentEventActor(event booking.PaymentEvent) string {
 
 func NewEventFormPage(pageSlug string, config booking.EventConfig, action string) EventFormPage {
 	form := NewEventForm(config)
+	if strings.TrimSpace(config.Slug) == "" && config.MaxFuture == 0 {
+		form.MaxFutureMinutes = "43200"
+		form.MaxFutureDays = "30"
+	}
 	if len(form.Availability) == 0 {
 		form.Availability = defaultAvailabilityRows()
 	}
@@ -1014,11 +1254,25 @@ func NewEventFormPage(pageSlug string, config booking.EventConfig, action string
 	if form.SlotIntervalMinutes == "" {
 		form.SlotIntervalMinutes = "30"
 	}
+	if form.BufferBeforeMinutes == "" {
+		form.BufferBeforeMinutes = "0"
+	}
+	if form.BufferAfterMinutes == "" {
+		form.BufferAfterMinutes = "0"
+	}
 	if form.MinNoticeMinutes == "" {
 		form.MinNoticeMinutes = "0"
 	}
 	if form.MaxFutureMinutes == "" {
 		form.MaxFutureMinutes = "43200"
+	}
+	if form.MaxFutureDays == "" {
+		if minutes, err := strconv.Atoi(form.MaxFutureMinutes); err == nil && minutes > 0 {
+			form.MaxFutureDays = strconv.Itoa(minutes / (24 * 60))
+		}
+	}
+	if form.MaxFutureDays == "" {
+		form.MaxFutureDays = "30"
 	}
 	form.AvailabilityDays = availabilityDays(form.Availability)
 	title := "New event"
@@ -1054,6 +1308,7 @@ func NewEventForm(config booking.EventConfig) EventForm {
 		BufferAfterMinutes:  minutesText(config.BufferAfter),
 		MinNoticeMinutes:    minutesText(config.MinNotice),
 		MaxFutureMinutes:    minutesText(config.MaxFuture),
+		MaxFutureDays:       daysText(config.MaxFuture),
 		Paid:                config.Paid,
 		PriceCents:          intText(config.PriceCents),
 		Currency:            config.Currency,
@@ -1097,12 +1352,81 @@ func availabilityDays(rows []AvailabilityFormRow) []AvailabilityDay {
 	}
 	for i := range days {
 		if rows := byDay[days[i].Weekday]; len(rows) > 0 {
-			days[i].Rows = append(rows, AvailabilityFormRow{Weekday: days[i].Weekday})
+			days[i].Rows = rows
+			for _, row := range rows {
+				if strings.TrimSpace(row.Start) != "" || strings.TrimSpace(row.End) != "" {
+					days[i].Enabled = true
+					break
+				}
+			}
 			continue
 		}
 		days[i].Rows = []AvailabilityFormRow{{Weekday: days[i].Weekday}}
 	}
 	return days
+}
+
+func availabilityDaySummary(day AvailabilityDay) string {
+	if !day.Enabled {
+		return "Unavailable"
+	}
+	ranges := make([]string, 0, len(day.Rows))
+	for _, row := range day.Rows {
+		if strings.TrimSpace(row.Start) != "" && strings.TrimSpace(row.End) != "" {
+			ranges = append(ranges, row.Start+"-"+row.End)
+		}
+	}
+	if len(ranges) == 0 {
+		return "Set hours"
+	}
+	return strings.Join(ranges, ", ")
+}
+
+func availabilityHours() []string {
+	hours := make([]string, 24)
+	for hour := range hours {
+		hours[hour] = fmt.Sprintf("%02d:00", hour)
+	}
+	return hours
+}
+
+func advancedSchedulingOpen(form EventForm) bool {
+	duration, durationOK := formIntValue(form.DurationMinutes)
+	interval, intervalOK := formIntValue(form.SlotIntervalMinutes)
+	before, beforeOK := formIntValue(form.BufferBeforeMinutes)
+	after, afterOK := formIntValue(form.BufferAfterMinutes)
+	notice, noticeOK := formIntValue(form.MinNoticeMinutes)
+	if !durationOK || !intervalOK || !beforeOK || !afterOK || !noticeOK {
+		return true
+	}
+	return interval != duration || before != 0 || after != 0 || notice != 0
+}
+
+func advancedSchedulingSummary(form EventForm) string {
+	duration, _ := formIntValue(form.DurationMinutes)
+	interval, _ := formIntValue(form.SlotIntervalMinutes)
+	before, _ := formIntValue(form.BufferBeforeMinutes)
+	after, _ := formIntValue(form.BufferAfterMinutes)
+	notice, _ := formIntValue(form.MinNoticeMinutes)
+
+	startCopy := "starts match meeting length"
+	if interval != duration {
+		startCopy = fmt.Sprintf("starts every %d min", interval)
+	}
+	bufferCopy := "no buffers"
+	if before != 0 || after != 0 {
+		bufferCopy = fmt.Sprintf("%d/%d min buffers", before, after)
+	}
+	noticeCopy := "no minimum notice"
+	if notice != 0 {
+		noticeCopy = fmt.Sprintf("%d min notice", notice)
+	}
+	return strings.Join([]string{startCopy, bufferCopy, noticeCopy}, " | ")
+}
+
+func formIntValue(value string) (int, bool) {
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	return parsed, err == nil
 }
 
 func commonTimezones(selected string) []string {
@@ -1176,13 +1500,13 @@ func BuildBookingPage(repo PublicRepository, pageSlug, eventSlug string, date ti
 
 	selector, err := BuildSlotSelector(repo, config, date, now)
 	if err != nil {
-		page.SlotSelector = SlotSelector{Date: page.Date, Error: err.Error()}
+		page.SlotSelector = SlotSelector{Date: page.Date, DateLabel: date.Format("Mon, 2 Jan"), Timezone: config.Timezone, Error: err.Error()}
 		return page, nil
 	}
 	page.SlotSelector = selector
 	calendar, err := BuildBookingCalendar(repo, config, date, view, now)
 	if err != nil {
-		page.Calendar = BookingCalendar{View: view, Day: SlotSelector{Date: page.Date, Error: err.Error()}}
+		page.Calendar = BookingCalendar{View: view, Day: SlotSelector{Date: page.Date, DateLabel: date.Format("Mon, 2 Jan"), Timezone: config.Timezone, Error: err.Error()}}
 		return page, nil
 	}
 	page.Calendar = calendar
@@ -1265,7 +1589,7 @@ func BuildBookingCalendar(repo PublicRepository, config booking.EventConfig, dat
 	}
 	day, err := BuildSlotSelector(repo, config, date, now)
 	if err != nil {
-		day = SlotSelector{Date: date.Format("2006-01-02"), Error: err.Error()}
+		day = SlotSelector{Date: date.Format("2006-01-02"), DateLabel: date.Format("Mon, 2 Jan"), Timezone: config.Timezone, Error: err.Error()}
 	}
 	calendar.Day = day
 	if view == "week" {
@@ -1302,6 +1626,7 @@ func buildMonthCalendar(repo PublicRepository, config booking.EventConfig, date 
 		dateText := day.Format("2006-01-02")
 		month.Days = append(month.Days, CalendarDay{
 			Date:         dateText,
+			Label:        day.Format("Monday, January 2, 2006"),
 			DayNumber:    day.Format("2"),
 			Weekday:      day.Format("Mon"),
 			URL:          pagePath + "?view=month&date=" + url.QueryEscape(dateText),
@@ -1374,7 +1699,7 @@ func calendarDayClass(day CalendarDay) string {
 	if !day.CurrentMonth {
 		classes = append(classes, "outside-month")
 	}
-	if day.Selected {
+	if day.Selected && day.Available {
 		classes = append(classes, "selected-day")
 	}
 	if day.Available {
@@ -1383,6 +1708,13 @@ func calendarDayClass(day CalendarDay) string {
 		classes = append(classes, "unavailable-day")
 	}
 	return strings.Join(classes, " ")
+}
+
+func calendarAriaCurrent(day CalendarDay) string {
+	if day.Selected {
+		return "date"
+	}
+	return "false"
 }
 
 func bookingFlowData(calendar BookingCalendar) string {
@@ -1448,7 +1780,13 @@ func buildSlotSelector(slotRequest booking.SlotRequest, date time.Time) (SlotSel
 		return SlotSelector{}, err
 	}
 
-	selector := SlotSelector{Date: date.Format("2006-01-02"), Slots: make([]SlotOption, 0, len(slots))}
+	localDate := date.In(slotRequest.Timezone)
+	selector := SlotSelector{
+		Date:      localDate.Format("2006-01-02"),
+		DateLabel: localDate.Format("Mon, 2 Jan"),
+		Timezone:  slotRequest.Timezone.String(),
+		Slots:     make([]SlotOption, 0, len(slots)),
+	}
 	for _, slot := range slots {
 		selector.Slots = append(selector.Slots, SlotOption{
 			StartAt:  slot.Start.Format(time.RFC3339),
@@ -1739,11 +2077,16 @@ func formatTime(value time.Time) string {
 }
 
 func formatBookingTimes(start, end time.Time, timezone string) (string, string) {
+	location := bookingLocation(start, timezone)
+	return start.In(location).Format("2006-01-02 15:04"), end.In(location).Format("15:04")
+}
+
+func bookingLocation(start time.Time, timezone string) *time.Location {
 	location := start.Location()
 	if loaded, err := time.LoadLocation(strings.TrimSpace(timezone)); err == nil {
 		location = loaded
 	}
-	return start.In(location).Format("2006-01-02 15:04"), end.In(location).Format("15:04")
+	return location
 }
 
 func minutesText(duration time.Duration) string {
@@ -1754,6 +2097,13 @@ func minutesText(duration time.Duration) string {
 	return fmt.Sprintf("%d", int(duration/time.Minute))
 }
 
+func daysText(duration time.Duration) string {
+	if duration == 0 {
+		return "0"
+	}
+	return strconv.FormatFloat(duration.Hours()/24, 'f', -1, 64)
+}
+
 func intText(value int) string {
 	if value == 0 {
 		return ""
@@ -1762,9 +2112,92 @@ func intText(value int) string {
 	return fmt.Sprintf("%d", value)
 }
 
-func adminUserRole(isAdmin bool) string {
-	if isAdmin {
-		return "admin"
+func eventLinksLabel(count string) string {
+	if count == "1" {
+		return "1 event link"
 	}
-	return "user"
+	return count + " event links"
+}
+
+func isSystemManagedUser(uid, email string) bool {
+	return strings.EqualFold(strings.TrimSpace(uid), "system") || strings.EqualFold(strings.TrimSpace(email), "system@gomeet.local")
+}
+
+func adminUserInitial(user auth.ManagedUser) string {
+	return adminInitial(user.Name, user.Email)
+}
+
+func adminMemberInitial(member auth.PageMember) string {
+	return adminInitial(member.Name, member.Email)
+}
+
+func adminInitial(name, email string) string {
+	value := strings.TrimSpace(name)
+	if value == "" {
+		value = strings.TrimSpace(email)
+	}
+	if value == "" {
+		return "?"
+	}
+	return strings.ToUpper(string([]rune(value)[0]))
+}
+
+func adminUserWorkspaces(user auth.ManagedUser, pages []auth.ManagedPage) []string {
+	if user.IsAdmin {
+		return []string{"All workspaces"}
+	}
+
+	workspaces := make([]string, 0)
+	for _, page := range pages {
+		for _, member := range page.Members {
+			if member.UserUID == user.UID {
+				workspaces = append(workspaces, page.Name)
+				break
+			}
+		}
+	}
+	return workspaces
+}
+
+func adminAvailableUsers(page auth.ManagedPage, users []auth.ManagedUser) []auth.ManagedUser {
+	available := make([]auth.ManagedUser, 0, len(users))
+	for _, user := range users {
+		assigned := false
+		for _, member := range page.Members {
+			if member.UserUID == user.UID {
+				assigned = true
+				break
+			}
+		}
+		if !assigned {
+			available = append(available, user)
+		}
+	}
+	return available
+}
+
+func adminPeopleText(people, loginUsers int) string {
+	peopleLabel := fmt.Sprintf("%d people", people)
+	if people == 1 {
+		peopleLabel = "1 person"
+	}
+	loginLabel := fmt.Sprintf("%d can sign in", loginUsers)
+	if loginUsers == 1 {
+		loginLabel = "1 can sign in"
+	}
+	return peopleLabel + " known to GoMeet; " + loginLabel + "."
+}
+
+func adminAssignedUsersText(count int) string {
+	if count == 1 {
+		return "1 assigned user"
+	}
+	return fmt.Sprintf("%d assigned users", count)
+}
+
+func adminWorkspaceNameInput(workspace auth.ManagedPage, form AdminUsersForm) string {
+	if form.Action == "save_page" && form.Context == "rename_workspace" && form.PageSlug == workspace.Slug {
+		return form.PageName
+	}
+	return workspace.Name
 }

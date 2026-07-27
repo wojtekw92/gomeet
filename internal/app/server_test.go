@@ -760,7 +760,7 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 	if rescheduled.PaymentStatus != booking.PaymentStatusPaid || rescheduled.PaymentProviderID != confirmed.PaymentProviderID || !rescheduled.PaidAt.Equal(confirmed.PaidAt) {
 		t.Fatalf("rescheduled payment = %#v, want preserved paid fields from %#v", rescheduled, confirmed)
 	}
-	processQueuedEmails(t, sender, repo, 10)
+	processQueuedEmails(t, sender, repo, 9)
 
 	slotsResponse := httptest.NewRecorder()
 	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2030-01-07", nil))
@@ -1277,10 +1277,13 @@ func TestAdminUsersPageManagesUsersAndWorkspaceMembers(t *testing.T) {
 		t.Fatalf("final admin users status = %d, body %s", finalResponse.Code, finalResponse.Body.String())
 	}
 	body := finalResponse.Body.String()
-	for _, want := range []string{"member@example.com", "UID: member@example.com", "operator@example.com", "Support", "/support", "member@example.com (member@example.com, member)", "Workspace roles are beta access labels", "they do not enforce different workspace permissions yet"} {
+	for _, want := range []string{"Team directory", "member@example.com", "operator@example.com", "Global administrator", "Support", "/support", "1 assigned user", "Role labels do not change permissions yet.", "Remove global access", "Remove user", "Remove access", "value=\"operator@example.com\"", "data-confirm-message=\"Remove member@example.com from Support?\""} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin users page missing %q: %s", want, body)
 		}
+	}
+	if strings.Contains(body, "system@gomeet.local") {
+		t.Fatalf("admin users page exposes internal system user: %s", body)
 	}
 
 	postAdminForm(t, handler, db, "/admin/users", url.Values{"action": {"remove_member"}, "page_slug": {"support"}, "user_uid": {"member@example.com"}})
@@ -1291,8 +1294,69 @@ func TestAdminUsersPageManagesUsersAndWorkspaceMembers(t *testing.T) {
 	if removedResponse.Code != http.StatusOK {
 		t.Fatalf("removed admin users status = %d, body %s", removedResponse.Code, removedResponse.Body.String())
 	}
-	if !strings.Contains(removedResponse.Body.String(), "No members.") {
+	if !strings.Contains(removedResponse.Body.String(), "No users are assigned.") {
 		t.Fatalf("removed member body missing empty members state: %s", removedResponse.Body.String())
+	}
+
+	postAdminForm(t, handler, db, "/admin/users", url.Values{"action": {"set_global_access"}, "user_uid": {"operator@example.com"}, "is_admin": {"0"}})
+	demotedRequest := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	addAdminSession(t, db, demotedRequest)
+	demotedResponse := httptest.NewRecorder()
+	handler.ServeHTTP(demotedResponse, demotedRequest)
+	if demotedResponse.Code != http.StatusOK || !strings.Contains(demotedResponse.Body.String(), "Grant global access") {
+		t.Fatalf("demoted admin users status/body = %d/%s", demotedResponse.Code, demotedResponse.Body.String())
+	}
+
+	postAdminForm(t, handler, db, "/admin/users", url.Values{"action": {"remove_user"}, "user_uid": {"member@example.com"}})
+	userRemovedRequest := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	addAdminSession(t, db, userRemovedRequest)
+	userRemovedResponse := httptest.NewRecorder()
+	handler.ServeHTTP(userRemovedResponse, userRemovedRequest)
+	if userRemovedResponse.Code != http.StatusOK {
+		t.Fatalf("removed user status = %d, body %s", userRemovedResponse.Code, userRemovedResponse.Body.String())
+	}
+	if strings.Contains(userRemovedResponse.Body.String(), "member@example.com") {
+		t.Fatalf("removed user still appears: %s", userRemovedResponse.Body.String())
+	}
+}
+
+func TestAdminUsersPageShowsWorkspaceIdentityAndEnablesLogin(t *testing.T) {
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "workspace-identity.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	handler, err := NewHandler(db)
+	if err != nil {
+		t.Fatalf("NewHandler returned error: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO users (uid, email, name) VALUES ('alice', 'alice@gomeet.local', 'Alice')`); err != nil {
+		t.Fatalf("insert Alice: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO pages (slug, name) VALUES ('acme', 'Acme')`); err != nil {
+		t.Fatalf("insert Acme: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO page_members (page_id, user_id, role) SELECT pages.id, users.id, 'owner' FROM pages, users WHERE pages.slug = 'acme' AND users.uid = 'alice'`); err != nil {
+		t.Fatalf("assign Alice to Acme: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	addAdminSession(t, db, request)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
+	}
+	for _, want := range []string{"Alice", "alice@gomeet.local", "Acme", "Login unavailable", "Enable login"} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("workspace identity page missing %q: %s", want, response.Body.String())
+		}
+	}
+
+	postAdminForm(t, handler, db, "/admin/users", url.Values{"action": {"enable_login"}, "user_uid": {"alice"}, "password": {"change-me"}})
+	repo := sqlite.NewBookingRepository(db)
+	if _, err := repo.LoadLoginUserByEmail("alice@gomeet.local"); err != nil {
+		t.Fatalf("Alice login was not enabled: %v", err)
 	}
 }
 
@@ -1346,6 +1410,8 @@ func TestAdminStatusPageShowsDeploymentHealth(t *testing.T) {
 		EmailWorkerLastRun:               func() time.Time { return now.Add(time.Minute) },
 		PendingPaidBookingExpiryInterval: time.Minute,
 		PendingPaidBookingExpiryLastRun:  func() time.Time { return now.Add(2 * time.Minute) },
+		CalendarSyncInterval:             15 * time.Minute,
+		CalendarSyncLastRun:              func() time.Time { return now.Add(3 * time.Minute) },
 	})
 	if err != nil {
 		t.Fatalf("NewHandlerWithConfig returned error: %v", err)
@@ -1405,7 +1471,7 @@ func TestAdminStatusPageShowsDeploymentHealth(t *testing.T) {
 		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{"Not ready to share", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "22 of 22", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "manual in beta", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last manual sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
+	for _, want := range []string{"Not ready to share", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "24 of 24", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Calendar sync worker", "15m0s", "2026-01-01 12:03", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "automatic sync", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin status page missing %q: %s", want, body)
 		}

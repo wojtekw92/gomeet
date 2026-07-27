@@ -164,16 +164,31 @@ func TestRenderBookingEmailValidation(t *testing.T) {
 	}
 }
 
+func TestRenderBookingInvitationRequiresOrganizerAndValidSequence(t *testing.T) {
+	data := testBookingEmailData()
+	data.OrganizerEmail = ""
+	if _, err := RenderBookingConfirmation(data); err == nil || !strings.Contains(err.Error(), "organizer") {
+		t.Fatalf("organizer validation error = %v", err)
+	}
+
+	data = testBookingEmailData()
+	data.Sequence = -1
+	if _, err := RenderBookingCancellation(data); err == nil || !strings.Contains(err.Error(), "sequence") {
+		t.Fatalf("sequence validation error = %v", err)
+	}
+}
+
 func testBookingEmailData() BookingEmailData {
 	start := time.Date(2026, 6, 15, 9, 30, 0, 0, time.FixedZone("CEST", 2*60*60))
 	return BookingEmailData{
-		BookingUID:    "booking-123",
-		EventName:     "Consultation",
-		CustomerName:  "Ada",
-		CustomerEmail: "ada@example.com",
-		Start:         start,
-		End:           start.Add(30 * time.Minute),
-		Location:      "Video call",
-		ManageURL:     "https://example.com/manage/booking-123",
+		BookingUID:     "booking-123",
+		OrganizerEmail: "host@example.com",
+		EventName:      "Consultation",
+		CustomerName:   "Ada",
+		CustomerEmail:  "ada@example.com",
+		Start:          start,
+		End:            start.Add(30 * time.Minute),
+		Location:       "Video call",
+		ManageURL:      "https://example.com/manage/booking-123",
 	}
 }

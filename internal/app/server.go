@@ -24,6 +24,8 @@ type Config struct {
 	EmailWorkerLastRun               func() time.Time
 	PendingPaidBookingExpiryInterval time.Duration
 	PendingPaidBookingExpiryLastRun  func() time.Time
+	CalendarSyncInterval             time.Duration
+	CalendarSyncLastRun              func() time.Time
 	CalendarFreshnessThreshold       time.Duration
 }
 
@@ -57,6 +59,8 @@ func NewHandlerWithConfig(db *sql.DB, config Config) (http.Handler, error) {
 		EmailWorkerLastRun:               config.EmailWorkerLastRun,
 		PendingPaidBookingExpiryInterval: config.PendingPaidBookingExpiryInterval,
 		PendingPaidBookingExpiryLastRun:  config.PendingPaidBookingExpiryLastRun,
+		CalendarSyncInterval:             config.CalendarSyncInterval,
+		CalendarSyncLastRun:              config.CalendarSyncLastRun,
 		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
 	}), nil
 }

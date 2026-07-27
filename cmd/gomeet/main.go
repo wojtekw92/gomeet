@@ -19,6 +19,7 @@ import (
 
 	"gomeet/internal/app"
 	"gomeet/internal/auth"
+	"gomeet/internal/calendar"
 	"gomeet/internal/email"
 	"gomeet/internal/sqlite"
 
@@ -44,6 +45,7 @@ type config struct {
 	EmailWorkerInterval              time.Duration
 	EmailWorkerBatchSize             int
 	EmailDeliveryStaleTimeout        time.Duration
+	CalendarSyncInterval             time.Duration
 	CalendarFreshnessThreshold       time.Duration
 }
 
@@ -94,6 +96,8 @@ func main() {
 		EmailWorkerLastRun:               status.lastEmailRun,
 		PendingPaidBookingExpiryInterval: config.PendingPaidBookingExpiryInterval,
 		PendingPaidBookingExpiryLastRun:  status.lastExpiryRun,
+		CalendarSyncInterval:             config.CalendarSyncInterval,
+		CalendarSyncLastRun:              status.lastCalendarRun,
 		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
 	})
 	if err != nil {
@@ -106,12 +110,18 @@ func main() {
 	expiryDone := app.StartPendingPaidBookingExpiryWithStatus(ctx, repo, config.PendingPaidBookingExpiryInterval, status.recordExpiryRun)
 	config.EmailWorkerDisabled = emailWorkerDisabled
 	emailWorkerDone := startEmailWorker(ctx, email.NewProcessor(sender, repo), config, status.recordEmailRun)
+	calendarHTTPClient := &http.Client{Timeout: 10 * time.Second}
+	calendarWorkerDone := app.StartCalendarSync(ctx, repo, calendar.SourceClient{
+		ICal:   calendar.ICalFetcher{Client: calendarHTTPClient},
+		CalDAV: calendar.CalDAVFetcher{Client: calendarHTTPClient},
+	}, config.CalendarSyncInterval, status.recordCalendarRun)
 
 	log.Printf("listening on %s", config.Addr)
 	err = runHTTPServer(ctx, server)
 	stop()
 	<-expiryDone
 	<-emailWorkerDone
+	<-calendarWorkerDone
 	if err != nil {
 		log.Fatalf("serve http: %v", err)
 	}
@@ -126,9 +136,10 @@ func shouldDisableEmailWorker(config config) bool {
 }
 
 type workerStatus struct {
-	mu        sync.RWMutex
-	emailRun  time.Time
-	expiryRun time.Time
+	mu          sync.RWMutex
+	emailRun    time.Time
+	expiryRun   time.Time
+	calendarRun time.Time
 }
 
 func (s *workerStatus) recordEmailRun(t time.Time) {
@@ -153,6 +164,18 @@ func (s *workerStatus) lastExpiryRun() time.Time {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.expiryRun
+}
+
+func (s *workerStatus) recordCalendarRun(t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calendarRun = t.UTC()
+}
+
+func (s *workerStatus) lastCalendarRun() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.calendarRun
 }
 
 func startEmailWorker(ctx context.Context, processor email.Processor, config config, recordRun func(time.Time)) <-chan struct{} {
@@ -413,6 +436,10 @@ func configFromEnv() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
+	calendarSyncInterval, err := durationEnvOrDefault("GOMEET_CALENDAR_SYNC_INTERVAL", app.DefaultCalendarSyncInterval)
+	if err != nil {
+		return config{}, err
+	}
 	if emailWorkerBatchSize <= 0 {
 		return config{}, fmt.Errorf("GOMEET_EMAIL_WORKER_BATCH_SIZE must be greater than 0")
 	}
@@ -421,6 +448,9 @@ func configFromEnv() (config, error) {
 	}
 	if calendarFreshnessThreshold <= 0 {
 		return config{}, fmt.Errorf("GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD must be greater than 0")
+	}
+	if calendarSyncInterval < 0 {
+		return config{}, fmt.Errorf("GOMEET_CALENDAR_SYNC_INTERVAL must not be negative")
 	}
 
 	config := config{
@@ -433,6 +463,7 @@ func configFromEnv() (config, error) {
 		EmailWorkerInterval:              emailWorkerInterval,
 		EmailWorkerBatchSize:             emailWorkerBatchSize,
 		EmailDeliveryStaleTimeout:        emailDeliveryStaleTimeout,
+		CalendarSyncInterval:             calendarSyncInterval,
 		CalendarFreshnessThreshold:       calendarFreshnessThreshold,
 	}
 	if strings.HasPrefix(config.PublicURL, "https://") && !config.SecureCookies {

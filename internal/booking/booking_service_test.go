@@ -366,7 +366,7 @@ func (repo *recordingBookingRepository) RescheduleBooking(uid, manageToken strin
 func assertBookingEqual(t *testing.T, got, want Booking) {
 	t.Helper()
 
-	if got.UID != want.UID || got.ManageToken != want.ManageToken || got.EventSlug != want.EventSlug || got.Status != want.Status ||
+	if got.UID != want.UID || got.ManageToken != want.ManageToken || got.OrganizerEmail != want.OrganizerEmail || got.Sequence != want.Sequence || got.EventSlug != want.EventSlug || got.Status != want.Status ||
 		got.PaymentStatus != want.PaymentStatus || got.PaymentProviderID != want.PaymentProviderID ||
 		got.CustomerName != want.CustomerName || got.CustomerEmail != want.CustomerEmail || got.CustomerPhone != want.CustomerPhone ||
 		got.CustomerNotes != want.CustomerNotes ||

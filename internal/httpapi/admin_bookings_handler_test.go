@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gomeet/internal/booking"
+	"gomeet/internal/email"
 )
 
 func TestAdminBookingsListsBookingsWithSession(t *testing.T) {
@@ -166,6 +167,39 @@ func TestAdminForceCancelBooking(t *testing.T) {
 	}
 	if repo.forceUID != "uid_1" || repo.forceByEmail != "admin@example.com" {
 		t.Fatalf("force = %q/%q, want uid_1/admin@example.com", repo.forceUID, repo.forceByEmail)
+	}
+}
+
+func TestAdminForceCancelNotificationUsesIncrementedSequence(t *testing.T) {
+	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+	repo := &recordingBookingRepository{
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", OrganizerEmail: "host@example.com", Slug: "intro-call", Name: "Intro Call"},
+		hostEmails:  map[string]string{"host_a": "host@example.com"},
+		listed: []booking.Booking{{
+			UID:            "uid_1",
+			PageSlug:       "sales",
+			HostUserUID:    "host_a",
+			OrganizerEmail: "host@example.com",
+			Sequence:       8,
+			EventSlug:      "intro-call",
+			Status:         booking.BookingStatusConfirmed,
+			CustomerEmail:  "ada@example.com",
+			Start:          start,
+			End:            start.Add(30 * time.Minute),
+		}},
+	}
+	sender := &messageRecordingSender{}
+	notifier := email.NewNotifier(sender, repo)
+	recorder := httptest.NewRecorder()
+
+	NewAdminBookingHandlerWithNotifier(repo, &notifier).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/admin/bookings/uid_1/cancel", nil))
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	ical := string(sender.messages[0].Attachments[0].Data)
+	if !strings.Contains(ical, "SEQUENCE:9\r\n") {
+		t.Fatalf("cancellation iCal missing incremented sequence: %s", ical)
 	}
 }
 

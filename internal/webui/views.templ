@@ -1,5 +1,10 @@
 package webui
 
+import (
+	"fmt"
+	"strings"
+)
+
 templ AppHead(title string) {
 	<head>
 		<meta charset="utf-8"/>
@@ -74,98 +79,210 @@ templ AdminUsersPageView(page AdminUsersPage) {
 	<html lang="en">
 		@AppHead("Users & workspaces - GoMeet")
 		<body>
-			<main class="workspace">
-				<section class="hero">
-					<div>
-						<p class="eyebrow">GoMeet admin</p>
-						<h1>Users & workspaces</h1>
-						<p class="hero-copy">Create login users and choose who can access each booking workspace. Workspace roles are beta access labels until permissions are enforced.</p>
-					</div>
-					<div class="hero-actions">
-						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
-						<a class="button secondary-button" href="/admin/status" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Status</a>
-					</div>
+			<main class="workspace admin-users-page" data-admin-users-page>
+				<header class="admin-page-header">
+					<a class="admin-brand" href={ templ.URL(page.WorkspaceURL) }>GoMeet</a>
+					<nav class="admin-nav" aria-label="Administration">
+						<a href={ templ.URL(page.WorkspaceURL) }>Workspaces</a>
+						<a class="is-active" href="/admin/users" aria-current="page">Users & access</a>
+						<a href={ templ.URL(page.StatusURL) }>System status</a>
+					</nav>
+				</header>
+				<section class="admin-users-hero">
+					<p class="eyebrow">Administration</p>
+					<h1>Users & workspaces</h1>
+					<p class="hero-copy">Manage who can sign in and which booking workspaces they can open.</p>
+				</section>
+				<section class="admin-summary" aria-label="Account and workspace summary">
+					<div><strong>{ fmt.Sprintf("%d", page.UserCount) }</strong><span>people</span></div>
+					<div><strong>{ fmt.Sprintf("%d", page.AdminCount) }</strong><span>global administrators</span></div>
+					<div><strong>{ fmt.Sprintf("%d", page.WorkspaceCount) }</strong><span>workspaces</span></div>
+					<div><strong>{ fmt.Sprintf("%d", page.MembershipCount) }</strong><span>workspace assignments</span></div>
 				</section>
 				if page.Message != "" {
-					<p class="form-status success-status">{ page.Message }</p>
+					<p class="form-status success-status admin-page-status" role="status">{ page.Message }</p>
 				}
 				if page.Error != "" {
-					<p class="form-status error-status">{ page.Error }</p>
+					<p class="form-status error-status admin-page-status" role="alert">{ page.Error }</p>
 				}
-				<section class="card event-form-card">
-					<p class="eyebrow">Users</p>
-					<h2>Create login user</h2>
-					<form class="event-config-form" method="post" action="/admin/users">
-						<input type="hidden" name="action" value="create_user"/>
-						<div class="form-grid">
-							<label class="field"><span>Email</span><input type="email" name="email" required/></label>
-							<label class="field"><span>Name</span><input name="name" required/></label>
-							<label class="field"><span>Password</span><input type="password" name="password" required/></label>
-							<label class="field checkbox-field"><span>Admin</span><input type="checkbox" name="is_admin" value="1"/></label>
+				<section id="people" class="admin-users-section">
+					<header class="admin-section-heading">
+						<div>
+							<p class="eyebrow">People</p>
+							<h2>People</h2>
+							<p>Workspace identities appear here even before login is enabled. Global administrators can open every workspace.</p>
 						</div>
-						<button class="button" type="submit">Create user</button>
-					</form>
-					<div class="scheduled-list">
-						for _, user := range page.Users {
-							<article class="scheduled-row">
-								<div>
-									<strong>{ user.Name }</strong>
-									<p>{ user.Email } · UID: { user.UID }</p>
-								</div>
-								<span>{ adminUserRole(user.IsAdmin) }</span>
-							</article>
-						}
+					</header>
+					<div class="people-admin-layout">
+						<div class="card admin-directory">
+							<div class="admin-card-heading">
+								<div><h3>Team directory</h3><p>{ adminPeopleText(page.UserCount, page.LoginUserCount) }</p></div>
+							</div>
+							<div class="admin-person-list">
+								for _, user := range page.Users {
+									<article class="admin-person-row">
+										<span class="admin-avatar" aria-hidden="true">{ adminUserInitial(user) }</span>
+										<div class="admin-person-identity">
+											<strong>{ user.Name }</strong>
+											<span>{ user.Email }</span>
+										</div>
+										<div class="admin-person-access">
+											<div class="admin-badges">
+												if user.IsAdmin {
+													<span class="admin-badge global-admin-badge">Global administrator</span>
+												} else if !user.HasPassword {
+													<span class="admin-badge muted-admin-badge">Login unavailable</span>
+												} else {
+													<span class="admin-badge muted-admin-badge">Login enabled</span>
+												}
+											</div>
+											<div class="admin-workspace-tags">
+												if len(adminUserWorkspaces(user, page.Pages)) == 0 {
+													<span class="admin-empty-access">No workspace access</span>
+												} else {
+													for _, workspace := range adminUserWorkspaces(user, page.Pages) {
+														<span>{ workspace }</span>
+													}
+												}
+											</div>
+										</div>
+										<div class="admin-person-actions">
+							if strings.EqualFold(user.UID, page.CurrentUserUID) {
+								<span class="admin-current-user">Current session</span>
+							} else {
+								if user.HasPassword {
+									<form method="post" action={ templ.URL(page.ActionURL) }>
+										<input type="hidden" name="action" value="set_global_access"/>
+										<input type="hidden" name="user_uid" value={ user.UID }/>
+										if user.IsAdmin {
+											<input type="hidden" name="is_admin" value="0"/>
+											<button class="text-button" type="submit">Remove global access</button>
+										} else {
+											<input type="hidden" name="is_admin" value="1"/>
+											<button class="text-button" type="submit">Grant global access</button>
+										}
+									</form>
+								} else {
+									<details class="admin-enable-login" open?={ page.Form.Action == "enable_login" && page.Form.UserUID == user.UID }>
+										<summary class="text-button">Enable login</summary>
+										<form class="admin-form" method="post" action={ templ.URL(page.ActionURL) }>
+											<input type="hidden" name="action" value="enable_login"/>
+											<input type="hidden" name="user_uid" value={ user.UID }/>
+											<label class="field"><span>Temporary password</span><input type="password" name="password" minlength="8" autocomplete="new-password" required/><small>They will sign in as { user.Email }.</small></label>
+											<button class="button" type="submit">Enable login</button>
+										</form>
+									</details>
+								}
+								<form method="post" action={ templ.URL(page.ActionURL) } data-confirm-message={ "Remove " + user.Email + " from GoMeet? Users who own events, bookings, or calendar sources must be retained." }>
+													<input type="hidden" name="action" value="remove_user"/>
+													<input type="hidden" name="user_uid" value={ user.UID }/>
+													<button class="text-button danger-text-button" type="submit">Remove user</button>
+												</form>
+											}
+										</div>
+									</article>
+								}
+							</div>
+						</div>
+						<details class="card admin-create-panel" open?={ page.Form.Action == "create_user" }>
+							<summary><span><strong>Add a login user</strong><small>Create a new person with credentials, then assign workspace access below.</small></span></summary>
+							<form class="admin-form" method="post" action={ templ.URL(page.ActionURL) }>
+								<input type="hidden" name="action" value="create_user"/>
+								<label class="field"><span>Name</span><input name="name" autocomplete="name" value={ page.Form.Name } required/></label>
+								<label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" value={ page.Form.Email } required/></label>
+								<label class="field"><span>Temporary password</span><input type="password" name="password" autocomplete="new-password" minlength="8" required/><small>At least 8 characters. Share it securely.</small></label>
+								<label class="admin-checkbox-card">
+									<input type="checkbox" name="is_admin" value="1" checked?={ page.Form.IsAdmin }/>
+									<span><strong>Global administrator</strong><small>Can open every workspace and manage users, access, and system status.</small></span>
+								</label>
+								<button class="button" type="submit">Create login user</button>
+							</form>
+						</details>
 					</div>
 				</section>
-				<section class="card event-form-card">
-					<p class="eyebrow">Workspaces</p>
-					<h2>Create or rename workspace</h2>
-					<form class="event-config-form" method="post" action="/admin/users">
-						<input type="hidden" name="action" value="save_page"/>
-						<div class="form-grid">
-							<label class="field"><span>Slug</span><input name="page_slug" placeholder="sales" required/></label>
-							<label class="field"><span>Name</span><input name="page_name" placeholder="Sales" required/></label>
+				<section id="workspaces" class="admin-users-section">
+					<header class="admin-section-heading workspace-section-heading">
+						<div>
+							<p class="eyebrow">Workspaces</p>
+							<h2>Workspace access</h2>
+							<p>Manage access inside each workspace. Member, admin, and owner are labels only and grant the same access during beta.</p>
 						</div>
-						<button class="button" type="submit">Save workspace</button>
-					</form>
-					<h2>Membership</h2>
-					<form class="event-config-form" method="post" action="/admin/users">
-						<input type="hidden" name="action" value="add_member"/>
-						<div class="form-grid">
-							<label class="field"><span>Workspace</span><select name="page_slug" required>
-								<option value="">Choose workspace</option>
-								for _, workspace := range page.Pages {
-									<option value={ workspace.Slug }>{ workspace.Name } (/{ workspace.Slug })</option>
-								}
-							</select></label>
-							<label class="field"><span>User UID</span><select name="user_uid" required>
-								<option value="">Choose user</option>
-								for _, user := range page.Users {
-									<option value={ user.UID }>{ user.Email } ({ user.UID })</option>
-								}
-							</select></label>
-							<label class="field"><span>Role</span><select name="role"><option value="member">member</option><option value="admin">admin</option><option value="owner">owner</option></select></label>
-						</div>
-						<p class="event-meta">Members can access the workspace. Member, admin, and owner are beta access labels for now; they do not enforce different workspace permissions yet.</p>
-						<button class="button" type="submit">Add member</button>
-					</form>
-					<div class="scheduled-list">
+						<details class="admin-new-workspace" open?={ page.Form.Action == "save_page" && page.Form.Context == "new_workspace" }>
+							<summary class="button secondary-button">New workspace</summary>
+							<form class="card admin-form admin-popover-form" method="post" action={ templ.URL(page.ActionURL) }>
+								<input type="hidden" name="action" value="save_page"/>
+								<input type="hidden" name="context" value="new_workspace"/>
+								<label class="field"><span>Name</span><input name="page_name" placeholder="Customer success" value={ page.Form.PageName } required/></label>
+								<label class="field"><span>URL slug</span><div class="admin-slug-field"><span>/</span><input name="page_slug" placeholder="customer-success" value={ page.Form.PageSlug } required/></div></label>
+								<button class="button" type="submit">Create workspace</button>
+							</form>
+						</details>
+					</header>
+					<div class="admin-workspace-list">
 						for _, workspace := range page.Pages {
-							<article class="scheduled-row workspace-member-row">
-								<div>
-									<strong>{ workspace.Name }</strong>
-									<p>/{ workspace.Slug }</p>
+							<article class="card admin-workspace-card">
+								<header class="admin-workspace-head">
+									<div>
+										<h3>{ workspace.Name }</h3>
+										<p>/{ workspace.Slug } · { adminAssignedUsersText(len(workspace.Members)) }</p>
+									</div>
+									<div class="admin-workspace-actions">
+										<a class="button secondary-button" href={ templ.URL("/app/pages/" + workspace.Slug + "/workspace") }>Open workspace</a>
+										<details class="admin-workspace-settings" open?={ page.Form.Action == "save_page" && page.Form.Context == "rename_workspace" && page.Form.PageSlug == workspace.Slug }>
+											<summary class="text-button">Rename</summary>
+											<form class="admin-form admin-settings-form" method="post" action={ templ.URL(page.ActionURL) }>
+												<input type="hidden" name="action" value="save_page"/>
+												<input type="hidden" name="context" value="rename_workspace"/>
+												<input type="hidden" name="page_slug" value={ workspace.Slug }/>
+												<label class="field"><span>Workspace name</span><input name="page_name" value={ adminWorkspaceNameInput(workspace, page.Form) } required/></label>
+												<p class="admin-field-note">The URL remains /{ workspace.Slug }.</p>
+												<button class="button" type="submit">Save name</button>
+											</form>
+										</details>
+									</div>
+								</header>
+								<div class="admin-members">
+									<div class="admin-members-head"><div><strong>Assigned users</strong><p>Role labels do not change permissions yet.</p></div></div>
 									if len(workspace.Members) == 0 {
-										<p>No members.</p>
+										<p class="admin-empty-state">No users are assigned. Global administrators can still open this workspace.</p>
 									} else {
-										<ul class="guest-status-list">
+										<div class="admin-member-list">
 											for _, member := range workspace.Members {
-												<li><span>{ member.Email } ({ member.UserUID }, { member.Role })</span><form method="post" action="/admin/users"><input type="hidden" name="action" value="remove_member"/><input type="hidden" name="page_slug" value={ workspace.Slug }/><input type="hidden" name="user_uid" value={ member.UserUID }/><button class="text-button" type="submit">Remove</button></form></li>
+												<div class="admin-member-row">
+													<div class="admin-member-person"><span class="admin-avatar small-avatar" aria-hidden="true">{ adminMemberInitial(member) }</span><span><strong>{ member.Name }</strong><small>{ member.Email }</small></span></div>
+													<form class="admin-member-role-form" method="post" action={ templ.URL(page.ActionURL) }>
+														<input type="hidden" name="action" value="add_member"/>
+														<input type="hidden" name="page_slug" value={ workspace.Slug }/>
+														<input type="hidden" name="user_uid" value={ member.UserUID }/>
+														<label><span class="visually-hidden">Access label for { member.Name }</span><select name="role"><option value="member" selected?={ member.Role == "member" }>Member</option><option value="admin" selected?={ member.Role == "admin" }>Admin</option><option value="owner" selected?={ member.Role == "owner" }>Owner</option></select></label>
+														<button class="text-button" type="submit">Save label</button>
+													</form>
+													<form method="post" action={ templ.URL(page.ActionURL) } data-confirm-message={ "Remove " + member.Email + " from " + workspace.Name + "?" }>
+														<input type="hidden" name="action" value="remove_member"/>
+														<input type="hidden" name="page_slug" value={ workspace.Slug }/>
+														<input type="hidden" name="user_uid" value={ member.UserUID }/>
+														<button class="text-button danger-text-button" type="submit">Remove access</button>
+													</form>
+												</div>
 											}
-										</ul>
+										</div>
+									}
+									if len(adminAvailableUsers(workspace, page.Users)) > 0 {
+										<form class="admin-add-member-form" method="post" action={ templ.URL(page.ActionURL) }>
+											<input type="hidden" name="action" value="add_member"/>
+											<input type="hidden" name="page_slug" value={ workspace.Slug }/>
+											<label class="field"><span>Add a user</span><select name="user_uid" required><option value="">Choose a login user</option>
+												for _, user := range adminAvailableUsers(workspace, page.Users) {
+													<option value={ user.UID } selected?={ page.Form.Action == "add_member" && page.Form.PageSlug == workspace.Slug && page.Form.UserUID == user.UID }>{ user.Name } · { user.Email }</option>
+												}
+											</select></label>
+											<label class="field"><span>Access label</span><select name="role"><option value="member" selected?={ page.Form.PageSlug != workspace.Slug || page.Form.MemberRole == "member" }>Member</option><option value="admin" selected?={ page.Form.PageSlug == workspace.Slug && page.Form.MemberRole == "admin" }>Admin</option><option value="owner" selected?={ page.Form.PageSlug == workspace.Slug && page.Form.MemberRole == "owner" }>Owner</option></select></label>
+											<button class="button" type="submit">Add access</button>
+										</form>
+									} else {
+										<p class="admin-all-assigned">Every eligible login user already has access.</p>
 									}
 								</div>
-								<a class="button secondary-button" href={ templ.URL("/app/pages/" + workspace.Slug + "/workspace") }>Open workspace</a>
 							</article>
 						}
 					</div>
@@ -188,8 +305,8 @@ templ AdminStatusPageView(page AdminStatusPage) {
 						<p class="hero-copy">{ page.ReadinessCopy }</p>
 					</div>
 					<div class="hero-actions">
-						<a class="button" href="/app/pages/default/workspace" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
-						<a class="button secondary-button" href="/admin/users" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
+						<a class="button" href={ templ.URL(page.WorkspaceURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+						<a class="button secondary-button" href={ templ.URL(page.UsersURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
 					</div>
 				</section>
 				<section id="deployment-health" class="status-grid" aria-label="Deployment health">
@@ -219,7 +336,7 @@ templ AdminStatusPageView(page AdminStatusPage) {
 						</ul>
 					</section>
 				}
-				@OnboardingChecklist("Ready to share checklist", "Configured means the setting exists. Verified means GoMeet has observed the product flow working, such as a sent SMTP test.", page.Onboarding)
+				@OnboardingChecklist("Ready to share checklist", "Configured means the setting exists. Verified means GoMeet has observed the product flow working, such as a sent SMTP test.", page.Onboarding, true)
 				<section class="status-grid" aria-label="Worker status">
 					<div class="card status-card">
 						<p class="eyebrow">Email worker</p>
@@ -237,6 +354,15 @@ templ AdminStatusPageView(page AdminStatusPage) {
 							<div><dt>Interval</dt><dd>{ page.PaidExpiryConfig }</dd></div>
 							<div><dt>Last run</dt><dd>{ page.PaidExpiryLastRun }</dd></div>
 							<div><dt>Freshness</dt><dd>{ page.PaidExpiryFreshness }</dd></div>
+						</dl>
+					</div>
+					<div class="card status-card">
+						<p class="eyebrow">Calendar sync worker</p>
+						<h2>{ page.CalendarWorkerStatus }</h2>
+						<dl class="meeting-details">
+							<div><dt>Interval</dt><dd>{ page.CalendarWorkerConfig }</dd></div>
+							<div><dt>Last run</dt><dd>{ page.CalendarWorkerLastRun }</dd></div>
+							<div><dt>Freshness</dt><dd>{ page.CalendarWorkerFreshness }</dd></div>
 						</dl>
 					</div>
 				</section>
@@ -296,7 +422,7 @@ templ AdminStatusPageView(page AdminStatusPage) {
 				<section id="admin-calendar-sync" class="card status-card status-wide">
 					<p class="eyebrow">Calendar sync</p>
 					<h2>Sources needing attention</h2>
-					<p class="event-description">Calendar sync is manual in beta. Enabled sources should be synced after setup and whenever external calendars change.</p>
+					<p class="event-description">Enabled calendar sources sync automatically in the background. Failures remain visible here until a later run succeeds.</p>
 					if len(page.CalendarWarnings) == 0 {
 						<p class="empty">{ page.CalendarWarningsNote }</p>
 					} else {
@@ -349,13 +475,16 @@ templ StatusCard(label string, title string, value string) {
 	</div>
 }
 
-templ OnboardingChecklist(title string, copy string, items []OnboardingChecklistItem) {
-	<section class="card onboarding-card" aria-label={ title }>
-		<div>
-			<p class="eyebrow">Onboarding</p>
-			<h2>{ title }</h2>
-			<p class="event-description">{ copy }</p>
-		</div>
+templ OnboardingChecklist(title string, copy string, items []OnboardingChecklistItem, initiallyOpen bool) {
+	<details class="card onboarding-card" open?={ initiallyOpen && !onboardingComplete(items) }>
+		<summary class="onboarding-summary">
+			<div>
+				<p class="eyebrow">Onboarding</p>
+				<h2>{ title }</h2>
+				<p class="event-description">{ copy }</p>
+			</div>
+			<span class="onboarding-progress">{ onboardingProgress(items) }</span>
+		</summary>
 		<div class="onboarding-list">
 			for _, item := range items {
 				<article class="onboarding-item">
@@ -378,33 +507,43 @@ templ OnboardingChecklist(title string, copy string, items []OnboardingChecklist
 				</article>
 			}
 		</div>
-	</section>
+	</details>
 }
 
 templ WorkspacePage(workspace Workspace) {
 	<!doctype html>
 	<html lang="en">
-		@AppHead(workspace.PageSlug + " workspace - GoMeet")
+		@AppHead(workspace.WorkspaceName + " workspace - GoMeet")
 		<body>
-			<main class="workspace">
-				<section class="hero">
-					<div>
-						<p class="eyebrow">GoMeet workspace</p>
-						<h1>{ workspace.ReadinessTitle }</h1>
-						<p class="hero-copy">{ workspace.ReadinessCopy }</p>
-					</div>
-					<div class="hero-actions">
-						<div class="pill">{ workspace.EventCount } event links</div>
+			<main class="workspace workspace-admin">
+				<section class="workspace-masthead">
+					<header class="workspace-topbar">
+						<a class="admin-brand" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace") }>GoMeet</a>
+						@WorkspaceSwitcher(workspace)
+						<a class="button workspace-create-action" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace/events/new") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Create event</a>
 						if workspace.CanManageAdmin {
-							<a class="button secondary-button" href="/admin/status" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Status</a>
-							<a class="button secondary-button" href="/admin/users" hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
+							@WorkspaceAdminMenu(workspace)
 						}
-						<a class="button" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace/events/new") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Create event</a>
+					</header>
+					<div class="workspace-masthead-body">
+						<p class="eyebrow">Workspace overview</p>
+						<div class="workspace-title-row">
+							<h1>{ workspace.WorkspaceName }</h1>
+							<a class={ templ.KV("workspace-readiness-badge", true), templ.KV("is-ready", workspace.ReadinessTitle == "Ready to share") } href="#workspace-readiness">{ workspace.ReadinessTitle }</a>
+						</div>
+						<p class="workspace-identity">/{ workspace.PageSlug } · { eventLinksLabel(workspace.EventCount) }</p>
+						<p class="hero-copy">Manage scheduled meetings, booking links, availability, and calendar connections for this workspace.</p>
 					</div>
+					<nav class="workspace-section-nav" aria-label="Workspace sections">
+						<a href="#scheduled-meetings">Scheduled meetings</a>
+						<a href="#event-links">Event links</a>
+						<a href="#availability-preview">Availability</a>
+						<a href="#calendar-sync">Calendar sync</a>
+					</nav>
 				</section>
-					@OnboardingChecklist("Workspace ready to share checklist", "Verified means this workspace has observed the booking or sync flow working. Admin-wide SMTP, public URL, and worker checks live on Status.", workspace.Onboarding)
+				@ScheduledMeetingsPanel(workspace)
 				<div class="layout">
-					<section class="events" aria-label="Event links">
+					<section id="event-links" class="events" aria-label="Event links">
 						if len(workspace.Events) == 0 {
 							<div class="card empty-workspace-card">
 								<p class="eyebrow">Start here</p>
@@ -454,114 +593,244 @@ templ WorkspacePage(workspace Workspace) {
 						</div>
 					</aside>
 				</div>
-				<section class="card scheduled-panel" aria-label="Scheduled meetings">
-					<div class="calendar-head">
-						<div>
-							<p class="eyebrow">{ workspace.ScheduledView }</p>
-							<h2>Scheduled meetings</h2>
-							<p class="event-meta">{ workspace.ScheduledTitle }</p>
-						</div>
-						<div class="view-switch" aria-label="Meeting view">
-							<a class="calendar-chip" href={ templ.URL(workspace.ScheduledUpcoming) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Upcoming</a>
-							<a class="calendar-chip" href={ templ.URL(workspace.ScheduledWeekURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Week</a>
-							<a class="calendar-chip" href={ templ.URL(workspace.ScheduledMonthURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Month</a>
-						</div>
-					</div>
-					if workspace.ScheduledPrevURL != "" || workspace.ScheduledNextURL != "" {
-						<div class="calendar-nav" aria-label="Meeting navigation">
-							if workspace.ScheduledPrevURL != "" {
-								<a class="calendar-chip" href={ templ.URL(workspace.ScheduledPrevURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Previous</a>
-							}
-							if workspace.ScheduledNextURL != "" {
-								<a class="calendar-chip" href={ templ.URL(workspace.ScheduledNextURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Next</a>
-							}
-						</div>
-					}
-					if len(workspace.PendingHolds) > 0 {
-						<div class="scheduled-list pending-holds-list">
-							<p class="eyebrow">Pending paid holds</p>
-							for _, meeting := range workspace.PendingHolds {
-								@ScheduledMeetingRow(meeting)
-							}
-						</div>
-					}
-					if len(workspace.Scheduled) == 0 {
-						<p class="empty">{ workspace.ScheduledEmpty }</p>
-					} else {
-						<div class="scheduled-list">
-							for _, meeting := range workspace.Scheduled {
-								@ScheduledMeetingRow(meeting)
-							}
-						</div>
-					}
-				</section>
-				<section id="calendar-sync" class="card calendar-sync-panel" aria-label="Calendar sync">
-					<div class="calendar-head">
-						<div>
-							<p class="eyebrow">iCal sources</p>
-							<h2>Calendar sync</h2>
-						</div>
-						<form method="post" action={ templ.URL(workspace.Calendar.SyncAction) }>
-							<input type="hidden" name="sync" value="all"/>
-							<button class="button secondary-button" type="submit">Sync all sources</button>
-						</form>
-					</div>
-					<p class="event-description">Calendar sync is manual in beta. Run Sync source or Sync all sources whenever external calendars change; imported busy times can go stale until the next successful sync.</p>
-				if workspace.Calendar.Message != "" {
-					<p class="form-status success-status">{ workspace.Calendar.Message }</p>
-				}
-					if workspace.Calendar.Error != "" {
-						<p class="form-status error-status">{ workspace.Calendar.Error }</p>
-					}
-					if len(workspace.Calendar.Sources) == 0 {
-						<p class="empty">No iCal sources saved yet. Paste a private iCal URL below, enable it, then run sync once to verify busy time imports.</p>
-					} else {
-						<div class="scheduled-list">
-							for _, source := range workspace.Calendar.Sources {
-								<article class="scheduled-row">
-									<div>
-										<strong>{ source.Name }</strong>
-										<p>{ source.URL }</p>
-									</div>
-									<dl class="meeting-details">
-										<div><dt>Status</dt><dd>{ source.Status }</dd></div>
-										<div><dt>Last sync</dt><dd>{ source.LastSync }</dd></div>
-										<div><dt>Last successful sync</dt><dd>{ source.LastSuccessfulSync }</dd></div>
-										<div><dt>Last failed sync</dt><dd>{ source.LastFailedSync }</dd></div>
-										<div><dt>Imported busy windows</dt><dd>{ source.ImportedBusyCount }</dd></div>
-									</dl>
-									if source.Warning != "" {
-										<p class="form-status error-status">{ source.Warning }</p>
-									}
-									<form class="calendar-sync-form" method="post" action={ templ.URL(workspace.Calendar.SaveAction) }>
-										<label class="field"><span>Name</span><input name="source_name" value={ source.Name } required/></label>
-										<label class="field"><span>iCal URL</span><input type="url" name="calendar_url" value={ source.URL } placeholder="https://example.com/calendar.ics"/></label>
-										<label class="checkbox-field"><input type="checkbox" name="enabled" checked?={ source.Enabled }/> <span>Enable calendar sync</span></label>
-										<div class="event-actions">
-											<button class="button" type="submit">Save calendar</button>
-											<button class="button secondary-button" type="submit" name="action" value="remove">Remove source</button>
-										</div>
-									</form>
-									<form method="post" action={ templ.URL(workspace.Calendar.SyncAction) }>
-										<input type="hidden" name="source_name" value={ source.Name }/>
-										<button class="button secondary-button" type="submit">Sync source</button>
-									</form>
-								</article>
-							}
-						</div>
-					}
-					<form class="calendar-sync-form" method="post" action={ templ.URL(workspace.Calendar.SaveAction) }>
-						<label class="field"><span>Name</span><input name="source_name" value="" placeholder="work" required/></label>
-						<label class="field"><span>iCal URL</span><input type="url" name="calendar_url" value="" placeholder="https://example.com/calendar.ics"/></label>
-						<label class="checkbox-field"><input type="checkbox" name="enabled"/> <span>Enable calendar sync</span></label>
-						<div class="event-actions">
-							<button class="button" type="submit">Add calendar source</button>
-						</div>
-					</form>
-				</section>
+				<div id="workspace-readiness">
+					@OnboardingChecklist("Workspace ready to share checklist", "Verified means this workspace has observed the booking or sync flow working. Admin-wide SMTP, public URL, and worker checks live on Status.", workspace.Onboarding, false)
+				</div>
+				@CalendarSyncPanel(workspace.Calendar)
 			</main>
 		</body>
 	</html>
+}
+
+templ WorkspaceSwitcher(workspace Workspace) {
+	if len(workspace.WorkspaceOptions) > 1 {
+		<details class="workspace-switcher" data-workspace-switcher>
+			<summary class="workspace-switcher-trigger">@WorkspaceSwitcherIdentity(workspace)</summary>
+			<nav class="workspace-switcher-menu" aria-label="Switch workspace">
+				<p>Switch workspace</p>
+				for _, option := range workspace.WorkspaceOptions {
+					if option.Current {
+						<div class="workspace-switcher-current" aria-current="page"><span><strong>{ option.Name }</strong><small>/{ option.Slug }</small></span><span class="workspace-current-label">Current</span></div>
+					} else {
+						<a href={ templ.URL(option.URL) }><span><strong>{ option.Name }</strong><small>/{ option.Slug }</small></span></a>
+					}
+				}
+			</nav>
+		</details>
+	} else {
+		<div class="workspace-switcher workspace-switcher-static" data-workspace-switcher>
+			<div class="workspace-switcher-trigger">@WorkspaceSwitcherIdentity(workspace)</div>
+		</div>
+	}
+}
+
+templ WorkspaceSwitcherIdentity(workspace Workspace) {
+	<span class="workspace-switcher-mark" aria-hidden="true">{ adminInitial(workspace.WorkspaceName, workspace.PageSlug) }</span>
+	<span><small>Workspace</small><strong>{ workspace.WorkspaceName }</strong></span>
+}
+
+templ WorkspaceAdminMenu(workspace Workspace) {
+	<details class="workspace-admin-menu">
+		<summary>Admin</summary>
+		<nav aria-label="Global administration">
+			<a href={ templ.URL("/admin/users?workspace=" + workspace.PageSlug) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true"><strong>Users & workspaces</strong><small>People and access</small></a>
+			<a href={ templ.URL("/admin/status?workspace=" + workspace.PageSlug) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true"><strong>System status</strong><small>Deployment and workers</small></a>
+		</nav>
+	</details>
+}
+
+templ CalendarSyncPanel(calendar CalendarSync) {
+	<section id="calendar-sync" class="card calendar-sync-panel" aria-label="Calendar sync">
+		<div class="calendar-head">
+			<div>
+				<p class="eyebrow">Busy-time sources</p>
+				<h2>Calendar sync</h2>
+				<p class="event-description">Private iCal sources block busy time from public availability and sync automatically in the background. Use Sync now to verify a new source immediately.</p>
+			</div>
+			if calendarHasSyncableSources(calendar) {
+				<form method="post" action={ templ.URL(calendar.SyncAction) }>
+					<input type="hidden" name="sync" value="all"/>
+					<button class="button secondary-button" type="submit">Sync now</button>
+				</form>
+			}
+		</div>
+		if calendar.Message != "" {
+			<p class="form-status success-status" role="status">{ calendar.Message }</p>
+		}
+		if calendar.Error != "" {
+			<p class="form-status error-status" role="alert">{ calendar.Error }</p>
+		}
+		if len(calendar.Sources) == 0 {
+			<p class="empty">No calendar sources yet. Add a private iCal URL to block external busy time.</p>
+		} else {
+			<div class="calendar-source-grid">
+				for _, source := range calendar.Sources {
+					@CalendarSourceCard(calendar, source)
+				}
+			</div>
+		}
+		<details class="calendar-source-add" open?={ len(calendar.Sources) == 0 || calendar.Error != "" }>
+			<summary>Add calendar source</summary>
+			<form class="calendar-sync-form" method="post" action={ templ.URL(calendar.SaveAction) }>
+				<div class="calendar-form-grid">
+					<label class="field"><span>Name</span><input name="source_name" value="" placeholder="Work calendar" required/></label>
+					<label class="field"><span>Private iCal URL</span><input type="url" name="calendar_url" value="" placeholder="https://example.com/calendar.ics" required/></label>
+				</div>
+				<label class="checkbox-field calendar-checkbox"><input type="checkbox" name="enabled" checked/> <span>Enable calendar sync and busy-time blocking</span></label>
+				<button class="button" type="submit">Add calendar source</button>
+			</form>
+		</details>
+	</section>
+}
+
+templ CalendarSourceCard(calendar CalendarSync, source CalendarSource) {
+	<article class="calendar-source-card">
+		<header class="calendar-source-head">
+			<div>
+				<p class="eyebrow">{ source.Status }</p>
+				<h3>{ source.Name }</h3>
+			</div>
+			if calendarSourceCanSync(source) {
+				<form method="post" action={ templ.URL(calendar.SyncAction) }>
+					<input type="hidden" name="source_name" value={ source.Name }/>
+					<button class="button secondary-button" type="submit">Sync now</button>
+				</form>
+			}
+		</header>
+		<dl class="calendar-source-stats">
+			<div><dt>Last successful sync</dt><dd>{ source.LastSuccessfulSync }</dd></div>
+			<div><dt>Imported busy windows</dt><dd>{ source.ImportedBusyCount }</dd></div>
+		</dl>
+		if source.Warning != "" {
+			<p class="form-status error-status" role="alert">{ source.Warning }</p>
+		}
+		<details class="calendar-source-settings">
+			<summary>Edit source settings</summary>
+			<form class="calendar-sync-form" method="post" action={ templ.URL(calendar.SaveAction) }>
+				<input type="hidden" name="source_name" value={ source.Name }/>
+				<label class="field"><span>Private iCal URL</span><input type="url" name="calendar_url" value={ source.URL } placeholder="https://example.com/calendar.ics" required/></label>
+				<label class="checkbox-field calendar-checkbox"><input type="checkbox" name="enabled" checked?={ source.Enabled }/> <span>Enable calendar sync and busy-time blocking</span></label>
+				<div class="event-actions">
+					<button class="button" type="submit">Save settings</button>
+					<button class="button secondary-button" type="submit" name="action" value="remove">Disable and clear</button>
+				</div>
+			</form>
+		</details>
+		<details class="calendar-source-diagnostics">
+			<summary>Sync diagnostics</summary>
+			<dl class="calendar-source-stats">
+				<div><dt>Last attempt</dt><dd>{ source.LastSync }</dd></div>
+				<div><dt>Last failure</dt><dd>{ source.LastFailedSync }</dd></div>
+			</dl>
+		</details>
+	</article>
+}
+
+templ ScheduledMeetingsPanel(workspace Workspace) {
+	<section id="scheduled-meetings" class="card scheduled-panel scheduled-panel-primary" aria-label="Scheduled meetings">
+		<div class="calendar-head">
+			<div>
+				<p class="eyebrow">{ workspace.ScheduledView }</p>
+				<h2>Scheduled meetings</h2>
+				<p class="event-meta">{ workspace.ScheduledTitle } in { workspace.ScheduledTimezone }</p>
+			</div>
+			<div class="view-switch" aria-label="Meeting view">
+				<a class={ scheduledViewLinkClass(workspace.ScheduledView, "upcoming") } aria-current={ scheduledViewAriaCurrent(workspace.ScheduledView, "upcoming") } href={ templ.URL(workspace.ScheduledUpcoming) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Upcoming</a>
+				<a class={ scheduledViewLinkClass(workspace.ScheduledView, "week") } aria-current={ scheduledViewAriaCurrent(workspace.ScheduledView, "week") } href={ templ.URL(workspace.ScheduledWeekURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Week</a>
+				<a class={ scheduledViewLinkClass(workspace.ScheduledView, "month") } aria-current={ scheduledViewAriaCurrent(workspace.ScheduledView, "month") } href={ templ.URL(workspace.ScheduledMonthURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Month</a>
+			</div>
+		</div>
+		if workspace.ScheduledPrevURL != "" || workspace.ScheduledNextURL != "" {
+			<div class="calendar-nav" aria-label="Meeting navigation">
+				if workspace.ScheduledPrevURL != "" {
+					<a class="calendar-chip" href={ templ.URL(workspace.ScheduledPrevURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Previous</a>
+				}
+				if workspace.ScheduledNextURL != "" {
+					<a class="calendar-chip" href={ templ.URL(workspace.ScheduledNextURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Next</a>
+				}
+			</div>
+		}
+		if len(workspace.PendingHolds) > 0 {
+			<div class="scheduled-list pending-holds-list">
+				<p class="eyebrow">Pending paid holds</p>
+				for _, meeting := range workspace.PendingHolds {
+					@ScheduledMeetingRow(meeting)
+				}
+			</div>
+		}
+		if len(workspace.Scheduled) == 0 {
+			<p class="empty">{ workspace.ScheduledEmpty }</p>
+		} else if workspace.ScheduledView == "week" {
+			@ScheduledWeekCalendar(workspace.ScheduledDays)
+		} else if workspace.ScheduledView == "month" {
+			@ScheduledMonthCalendar(workspace.ScheduledDays)
+		} else {
+			@ScheduledAgenda(workspace.ScheduledDays)
+		}
+	</section>
+}
+
+templ ScheduledAgenda(days []ScheduledDay) {
+	<div class="meeting-agenda">
+		for _, day := range days {
+			<section class="meeting-agenda-day">
+				<header>
+					<p>{ day.Weekday }</p>
+					<strong>{ day.DayNumber }</strong>
+					<span>{ day.Label }</span>
+				</header>
+				<div class="meeting-agenda-items">
+					for _, meeting := range day.Meetings {
+						@ScheduledMeetingChip(meeting)
+					}
+				</div>
+			</section>
+		}
+	</div>
+}
+
+templ ScheduledWeekCalendar(days []ScheduledDay) {
+	<div class="meeting-week" aria-label="Scheduled meetings by week">
+		for _, day := range days {
+			<section class={ templ.KV("meeting-calendar-day", true), templ.KV("is-today", day.Today) }>
+				<header><span>{ day.Weekday }</span><strong>{ day.DayNumber }</strong></header>
+				<div class="meeting-calendar-items">
+					for _, meeting := range day.Meetings {
+						@ScheduledMeetingChip(meeting)
+					}
+				</div>
+			</section>
+		}
+	</div>
+}
+
+templ ScheduledMonthCalendar(days []ScheduledDay) {
+	<div class="meeting-month-scroll" tabindex="0" aria-label="Scheduled meetings by month">
+		<div class="meeting-month-weekdays" aria-hidden="true">
+			<span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+		</div>
+		<div class="meeting-month">
+			for _, day := range days {
+				<section class={ templ.KV("meeting-calendar-day", true), templ.KV("outside-month", !day.CurrentMonth), templ.KV("is-today", day.Today) } aria-label={ day.Label }>
+					<header><strong>{ day.DayNumber }</strong></header>
+					<div class="meeting-calendar-items">
+						for _, meeting := range day.Meetings {
+							@ScheduledMeetingChip(meeting)
+						}
+					</div>
+				</section>
+			}
+		</div>
+	</div>
+}
+
+templ ScheduledMeetingChip(meeting ScheduledBooking) {
+	<a class="meeting-chip" href={ templ.URL(meeting.DetailURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">
+		<time datetime={ meeting.Date + "T" + meeting.StartTime }>{ meeting.StartTime }</time>
+		<strong>{ meeting.Customer }</strong>
+		<span>{ meeting.Event }</span>
+		<small>{ meeting.StatusLabel }</small>
+	</a>
 }
 
 templ ScheduledMeetingRow(meeting ScheduledBooking) {
@@ -570,6 +839,9 @@ templ ScheduledMeetingRow(meeting ScheduledBooking) {
 			<div>
 				<strong>{ meeting.Customer }</strong>
 				<p>{ meeting.Event }</p>
+				if meeting.CustomerEmail != "" {
+					<p>{ meeting.CustomerEmail }</p>
+				}
 				if meeting.PaymentReference != "" {
 					<p>Payment reference: { meeting.PaymentReference }</p>
 				}
@@ -744,157 +1016,198 @@ templ EventConfigFormPage(page EventFormPage) {
 	<html lang="en">
 		@AppHead(page.Title + " - GoMeet")
 		<body>
-			<main class="workspace">
+			<main class="workspace workspace-admin event-editor-page">
 				<section class="hero">
 					<div>
 						<p class="eyebrow">/{ page.PageSlug } workspace</p>
 						<h1>{ page.Title }</h1>
+						<p class="hero-copy">Configure what invitees see, when they can book, and what happens after they choose a time.</p>
 					</div>
 					<div class="hero-actions">
-						<a class="button" href={ templ.URL("/app/pages/" + page.PageSlug + "/workspace") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+						<a class="button secondary-button" href={ templ.URL("/app/pages/" + page.PageSlug + "/workspace") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
 					</div>
 				</section>
-				<section class="card event-form-card">
-					if page.Error != "" {
-						<p class="empty">{ page.Error }</p>
-					}
-					<form class="event-config-form" method="post" action={ templ.URL(page.Action) } x-data="{ paid: false }" x-init="paid = $refs.paid.checked">
-						<input type="hidden" name="host_user_uid" value={ page.Form.HostUserUID }/>
-						<div class="form-grid">
-						<label class="field field-wide">
-							<span>Name</span>
-							<input name="name" value={ page.Form.Name } required/>
-						</label>
-						<label class="field field-wide">
-							<span>Description</span>
-							<textarea name="description" rows="4" placeholder="What should people know before booking?">{ page.Form.Description }</textarea>
-						</label>
-						<label class="field field-wide">
-							<span>Location / join instructions</span>
-							<textarea name="location" rows="3" maxlength="500" placeholder="Room, address, call link, or short join instructions.">{ page.Form.Location }</textarea>
-							<small>Optional. Shown on booking pages, emails, and calendar invitations.</small>
-						</label>
-						<label class="field field-wide">
-							<span>Additional info prompt</span>
-							<input name="invitee_question" value={ page.Form.InviteeQuestion } placeholder="Additional info"/>
-							<small>Shown above the optional note field on the booking confirmation step.</small>
-						</label>
-						<label class="field field-wide">
-							<span>Default additional info text</span>
-							<textarea name="invitee_question_default" rows="3" placeholder="Optional prefilled text for invitees to edit.">{ page.Form.InviteeDefault }</textarea>
-						</label>
-						<label class="field">
-							<span>Timezone</span>
-							<select name="timezone" required>
-								for _, timezone := range page.TimezoneOptions {
-									if timezone == page.Form.Timezone {
-										<option value={ timezone } selected>{ timezone }</option>
-									} else {
-										<option value={ timezone }>{ timezone }</option>
-									}
-								}
-							</select>
-						</label>
-						<label class="field">
-							<span>Meeting length</span>
-							<input type="number" name="duration_minutes" value={ page.Form.DurationMinutes } required/>
-							<small>How long each booked meeting lasts.</small>
-						</label>
-						<label class="field">
-							<span>Start time spacing</span>
-							<input type="number" name="slot_interval_minutes" value={ page.Form.SlotIntervalMinutes } required/>
-							<small>How far apart available start times are shown.</small>
-						</label>
-						<label class="field">
-							<span>Buffer before minutes</span>
-							<input type="number" name="buffer_before_minutes" value={ page.Form.BufferBeforeMinutes } required/>
-						</label>
-						<label class="field">
-							<span>Buffer after minutes</span>
-							<input type="number" name="buffer_after_minutes" value={ page.Form.BufferAfterMinutes } required/>
-						</label>
-						<label class="field">
-							<span>Min notice minutes</span>
-							<input type="number" name="min_notice_minutes" value={ page.Form.MinNoticeMinutes } required/>
-						</label>
-						<label class="field">
-							<span>Max future minutes</span>
-							<input type="number" name="max_future_minutes" value={ page.Form.MaxFutureMinutes } required/>
-						</label>
-						<label class="field checkbox-field">
-							<span>Paid</span>
-							if page.Form.Paid {
-								<input type="checkbox" name="paid" value="1" checked x-ref="paid" x-model="paid"/>
-							} else {
-								<input type="checkbox" name="paid" value="1" x-ref="paid" x-model="paid"/>
-							}
-						</label>
-						<label class="field" x-show="paid" x-cloak>
-							<span>Price cents</span>
-							<input type="number" name="price_cents" value={ page.Form.PriceCents }/>
-						</label>
-						<label class="field" x-show="paid" x-cloak>
-							<span>Currency</span>
-							<input name="currency" value={ page.Form.Currency }/>
-						</label>
-						<label class="field" x-show="paid" x-cloak>
-							<span>Payment TTL minutes</span>
-							<input type="number" name="payment_ttl_minutes" value={ page.Form.PaymentTTLMinutes }/>
-						</label>
-						<label class="field field-wide" x-show="paid" x-cloak>
-							<span>Payment instructions</span>
-							<textarea name="payment_instructions" rows="4" placeholder="Bank transfer details, payment link, or what the invitee should do next.">{ page.Form.PaymentInstructions }</textarea>
-							<small>Shown to invitees after paid bookings and to admins while payment is pending.</small>
-						</label>
-						</div>
-						<div class="availability-heading">
-							<h2>Availability</h2>
-							<p>Leave both times blank to disable a day. Add another range when a day has a break.</p>
-						</div>
-						<div class="availability-week" data-availability-week>
-							for _, day := range page.Form.AvailabilityDays {
-								<section class="availability-day" data-availability-day={ day.Weekday }>
-									<div class="availability-day-head">
-										<h3>{ day.Weekday }</h3>
-										<button class="button secondary-button" type="button" data-add-availability>Add range</button>
-									</div>
-									<div class="availability-ranges" data-availability-ranges>
-										for _, row := range day.Rows {
-											<div class="availability-row">
-												<input type="hidden" name="availability_weekday" value={ day.Weekday }/>
-												<label class="field">
-													<span>Start</span>
-													<input name="availability_start" value={ row.Start } placeholder="09:00"/>
-												</label>
-												<label class="field">
-													<span>End</span>
-													<input name="availability_end" value={ row.End } placeholder="17:00"/>
-												</label>
-												<button class="button remove-range" type="button" data-remove-availability>Remove</button>
-											</div>
+				<div class="event-editor-layout">
+					<nav class="card event-editor-nav" aria-label="Event editor sections">
+						<p class="eyebrow">Event setup</p>
+						<a href="#event-details"><span>1</span> Event details</a>
+						<a href="#scheduling-rules"><span>2</span> When people can book</a>
+						<a href="#invitee-options"><span>3</span> Invitee and payment</a>
+					</nav>
+					<section class="card event-form-card">
+						if page.Error != "" {
+							<p class="form-status error-status" role="alert">{ page.Error }</p>
+						}
+						<form class="event-config-form" method="post" action={ templ.URL(page.Action) } x-data="{ paid: false }" x-init="paid = $refs.paid.checked" data-event-editor>
+							<input type="hidden" name="host_user_uid" value={ page.Form.HostUserUID }/>
+							<input type="hidden" name="availability_enabled_present" value="1"/>
+							<section id="event-details" class="event-form-section">
+								<header class="event-form-section-head">
+									<p class="eyebrow">Step 1</p>
+									<h2>Event details</h2>
+									<p>Set the title and context invitees see before choosing a time.</p>
+								</header>
+								<div class="form-grid">
+									<label class="field field-wide"><span>Event name</span><input name="name" value={ page.Form.Name } placeholder="Intro call" required/></label>
+									<label class="field field-wide"><span>Description</span><textarea name="description" rows="4" placeholder="What should people know before booking?">{ page.Form.Description }</textarea></label>
+									<label class="field field-wide"><span>Location or join instructions</span><textarea name="location" rows="3" maxlength="500" placeholder="Room, address, call link, or short join instructions.">{ page.Form.Location }</textarea><small>Shown on booking pages, emails, and calendar invitations.</small></label>
+								</div>
+							</section>
+							<section id="scheduling-rules" class="event-form-section">
+								<header class="event-form-section-head">
+									<p class="eyebrow">Step 2</p>
+									<h2>When people can book</h2>
+									<p>Choose the essentials. Less common scheduling controls stay under Advanced settings.</p>
+								</header>
+								<div class="form-grid scheduling-essentials">
+									<label class="field field-wide"><span>Timezone</span><select name="timezone" required>
+										for _, timezone := range page.TimezoneOptions {
+											if timezone == page.Form.Timezone {
+												<option value={ timezone } selected>{ timezone }</option>
+											} else {
+												<option value={ timezone }>{ timezone }</option>
+											}
 										}
+									</select><small>Availability and workspace calendars use this timezone.</small></label>
+									<div class="field preset-field"><span>Meeting length</span><div class="preset-options" data-preset-group="duration_minutes">
+										<button type="button" data-preset-target="duration_minutes" data-preset-value="15">15 min</button><button type="button" data-preset-target="duration_minutes" data-preset-value="30">30 min</button><button type="button" data-preset-target="duration_minutes" data-preset-value="45">45 min</button><button type="button" data-preset-target="duration_minutes" data-preset-value="60">60 min</button><button type="button" data-custom-preset-target="duration_minutes">Custom</button>
+									</div><div class="field-with-unit compact-custom-value"><input type="number" name="duration_minutes" min="1" step="1" value={ page.Form.DurationMinutes } required/><span>minutes</span></div></div>
+									<div class="field preset-field"><span>Booking window</span><div class="preset-options" data-preset-group="max_future_days">
+										<button type="button" data-preset-target="max_future_days" data-preset-value="0">No limit</button><button type="button" data-preset-target="max_future_days" data-preset-value="14">14 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="30">30 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="60">60 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="90">90 days</button><button type="button" data-custom-preset-target="max_future_days">Custom</button>
+									</div><div class="field-with-unit compact-custom-value"><input type="number" name="max_future_days" min="0" step="any" value={ page.Form.MaxFutureDays } required/><span>days</span></div></div>
+								</div>
+								<details class="advanced-scheduling" open?={ advancedSchedulingOpen(page.Form) }>
+									<summary><span><strong>Advanced settings</strong><small>{ advancedSchedulingSummary(page.Form) }</small></span></summary>
+									<div class="form-grid advanced-scheduling-grid">
+										<div class="field preset-field"><span>Available start times</span><div class="preset-options" data-preset-group="slot_interval_minutes"><button type="button" data-preset-target="slot_interval_minutes" data-preset-value="15">Every 15 min</button><button type="button" data-preset-target="slot_interval_minutes" data-preset-value="30">Every 30 min</button><button type="button" data-preset-target="slot_interval_minutes" data-preset-value="60">Every 60 min</button><button type="button" data-custom-preset-target="slot_interval_minutes">Custom</button></div><div class="field-with-unit compact-custom-value"><input type="number" name="slot_interval_minutes" min="1" step="1" value={ page.Form.SlotIntervalMinutes } required/><span>minutes</span></div></div>
+										<div class="field preset-field"><span>Minimum notice</span><div class="preset-options" data-preset-group="min_notice_minutes"><button type="button" data-preset-target="min_notice_minutes" data-preset-value="0">None</button><button type="button" data-preset-target="min_notice_minutes" data-preset-value="120">2 hours</button><button type="button" data-preset-target="min_notice_minutes" data-preset-value="720">12 hours</button><button type="button" data-preset-target="min_notice_minutes" data-preset-value="1440">1 day</button><button type="button" data-custom-preset-target="min_notice_minutes">Custom</button></div><div class="field-with-unit compact-custom-value"><input type="number" name="min_notice_minutes" min="0" step="1" value={ page.Form.MinNoticeMinutes } required/><span>minutes</span></div></div>
+										<label class="field"><span>Buffer before meetings</span><div class="field-with-unit"><input type="number" name="buffer_before_minutes" min="0" step="1" value={ page.Form.BufferBeforeMinutes } required/><span>minutes</span></div></label>
+										<label class="field"><span>Buffer after meetings</span><div class="field-with-unit"><input type="number" name="buffer_after_minutes" min="0" step="1" value={ page.Form.BufferAfterMinutes } required/><span>minutes</span></div></label>
 									</div>
-								</section>
-							}
-						</div>
-						<button class="button" type="submit">Save event</button>
-					</form>
-				</section>
+								</details>
+							</section>
+							<section id="weekly-availability" class="event-form-section availability-editor-section">
+								<header class="event-form-section-head availability-heading">
+									<div><p class="eyebrow">Weekly hours</p><h2>Availability</h2><p>Turn days on or off, then add split ranges when you take a break.</p></div>
+									<div class="availability-overview" data-availability-summary>Weekly schedule</div>
+								</header>
+								@AvailabilityWeekCalendar(page.Form.AvailabilityDays)
+								<details class="availability-exact-editor" open data-availability-exact-editor>
+									<summary>Edit exact times</summary>
+									<div class="availability-week" data-availability-week>
+									for _, day := range page.Form.AvailabilityDays {
+										<section class={ templ.KV("availability-day", true), templ.KV("is-active", day.Enabled), templ.KV("is-enabled", day.Enabled) } data-availability-day={ day.Weekday }>
+											<div class="availability-day-head">
+												<label class="availability-day-toggle"><input type="checkbox" name="availability_enabled" value={ day.Weekday } checked?={ day.Enabled } data-availability-toggle/> <span>{ day.Weekday }</span></label>
+												<span class="availability-day-status" data-availability-day-status>{ availabilityDaySummary(day) }</span>
+												<button class="text-button" type="button" data-add-availability>Add hours</button>
+											</div>
+											<div class="availability-rail" data-availability-rail hidden aria-hidden="true"><div class="availability-rail-track"><div data-availability-segments></div></div><div class="availability-rail-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+											<p class="availability-range-error" data-availability-error hidden></p>
+											<div class="availability-ranges" data-availability-ranges>
+												for _, row := range day.Rows {
+													<div class="availability-row" data-availability-range>
+														<input type="hidden" name="availability_weekday" value={ day.Weekday }/>
+														<span class="availability-range-number" aria-hidden="true"></span>
+														<label class="field"><span class="sr-only">Start time</span><input type="time" name="availability_start" step="60" value={ row.Start } aria-label={ day.Weekday + " start time" }/></label>
+														<span class="availability-to">to</span>
+														<label class="field"><span class="sr-only">End time</span><input type="time" name="availability_end" step="60" value={ row.End } aria-label={ day.Weekday + " end time" }/></label>
+														<button class="text-button remove-range" type="button" data-remove-availability aria-label={ "Remove " + day.Weekday + " time range" }>Remove</button>
+													</div>
+												}
+											</div>
+										</section>
+									}
+									</div>
+								</details>
+							</section>
+							<section id="invitee-options" class="event-form-section">
+								<header class="event-form-section-head"><p class="eyebrow">Step 3</p><h2>Invitee and payment options</h2><p>Collect useful context and enable manual payment only when needed.</p></header>
+								<div class="form-grid">
+									<label class="field field-wide"><span>Additional information prompt</span><input name="invitee_question" value={ page.Form.InviteeQuestion } placeholder="What should we cover?"/><small>Shown above the optional note field during booking.</small></label>
+									<label class="field field-wide"><span>Default answer text</span><textarea name="invitee_question_default" rows="3" placeholder="Optional prefilled text for invitees to edit.">{ page.Form.InviteeDefault }</textarea></label>
+								</div>
+								<label class="paid-toggle"><span><strong>Manual payment</strong><small>Hold the selected time until you verify payment outside GoMeet.</small></span>
+									if page.Form.Paid {
+										<input type="checkbox" name="paid" value="1" checked x-ref="paid" x-model="paid"/>
+									} else {
+										<input type="checkbox" name="paid" value="1" x-ref="paid" x-model="paid"/>
+									}
+								</label>
+								<div class="form-grid payment-settings" x-show="paid" x-cloak>
+									<label class="field"><span>Price in cents</span><input type="number" min="1" name="price_cents" value={ page.Form.PriceCents }/></label>
+									<label class="field"><span>Currency</span><input name="currency" maxlength="3" value={ page.Form.Currency } placeholder="PLN"/></label>
+									<label class="field"><span>Payment hold</span><div class="field-with-unit"><input type="number" min="1" name="payment_ttl_minutes" value={ page.Form.PaymentTTLMinutes }/><span>minutes</span></div></label>
+									<label class="field field-wide"><span>Payment instructions</span><textarea name="payment_instructions" rows="4" placeholder="Bank transfer details, payment link, or what the invitee should do next.">{ page.Form.PaymentInstructions }</textarea></label>
+								</div>
+							</section>
+							<footer class="event-form-actions">
+								<span>Changes affect new bookings immediately.</span>
+								<button class="button" type="submit">Save event</button>
+							</footer>
+						</form>
+					</section>
+				</div>
 			</main>
 		</body>
 	</html>
 }
 
+templ AvailabilityWeekCalendar(days []AvailabilityDay) {
+	<section class="availability-calendar" data-availability-calendar aria-label="Interactive weekly availability calendar">
+		<div class="availability-calendar-toolbar">
+			<div>
+				<strong>Weekly calendar</strong>
+				<span>Drag in a day to add hours. Select a block to edit exact times.</span>
+			</div>
+			<span class="availability-calendar-timezone" data-availability-calendar-timezone>Event timezone</span>
+		</div>
+		<div class="availability-calendar-inspector" data-availability-inspector hidden>
+			<div><span>Selected availability</span><strong data-inspector-title>Monday</strong></div>
+			<label><span>Start</span><input type="time" step="60" data-inspector-start/></label>
+			<span class="availability-to">to</span>
+			<label><span>End</span><input type="time" step="60" data-inspector-end/></label>
+			<button class="text-button" type="button" data-inspector-delete>Delete</button>
+			<button class="text-button" type="button" data-inspector-close>Close</button>
+		</div>
+		<div class="availability-calendar-scroll" data-availability-calendar-scroll tabindex="0">
+			<div class="availability-calendar-grid">
+				<div class="availability-calendar-corner">Time</div>
+				for _, day := range days {
+					<button class={ templ.KV("availability-calendar-day-head", true), templ.KV("is-active", day.Enabled) } type="button" data-calendar-day-toggle={ day.Weekday }>
+						<strong>{ day.Weekday[:3] }</strong><span>{ availabilityDaySummary(day) }</span>
+					</button>
+				}
+				<div class="availability-time-gutter" aria-hidden="true">
+					for _, hour := range availabilityHours() {
+						<span>{ hour }</span>
+					}
+				</div>
+				for _, day := range days {
+					<div class={ templ.KV("availability-calendar-day", true), templ.KV("is-active", day.Enabled) } data-calendar-day={ day.Weekday } aria-label={ day.Weekday + " availability" }></div>
+				}
+			</div>
+		</div>
+	</section>
+}
+
 templ PublicBookingPage(page BookingPage) {
 	<!doctype html>
 	<html lang="en">
-			@AppHead(page.Name + " - GoMeet")
+		@AppHead(page.Name + " - GoMeet")
 		<body>
 			<main class="workspace public-page">
+				<header class="booking-page-header">
+					<a class="booking-wordmark" href="/">GoMeet</a>
+					<span>Private scheduling</span>
+				</header>
 				<section class="card booking-shell">
 					<aside class="booking-summary booking-details-region">
-						<p class="eyebrow">Hosted by { page.PageName }</p>
-						<h2>{ page.Name }</h2>
+						<div class="host-lockup">
+							<span class="host-mark" aria-hidden="true">G</span>
+							<p class="eyebrow">Hosted by { page.PageName }</p>
+						</div>
+						<h1>{ page.Name }</h1>
 						<p class="event-description">{ page.Description }</p>
 						<dl class="booking-facts" aria-label="Meeting details">
 							<div><dt>Duration</dt><dd>{ page.Duration }</dd></div>
@@ -903,13 +1216,13 @@ templ PublicBookingPage(page BookingPage) {
 								<div><dt>Location / join instructions</dt><dd>{ page.Location }</dd></div>
 							}
 						</dl>
-						<section class="booking-guidance" aria-label="What to expect">
-							<p class="eyebrow">What happens next</p>
+						<details class="booking-guidance">
+							<summary>Booking and privacy details</summary>
 							<ul>
 								<li>{ page.NextCopy }</li>
 								<li>Your details are shared with the host only for scheduling and notifications.</li>
 							</ul>
-						</section>
+						</details>
 						if page.Paid {
 							<p class="price-callout">Payment required: { page.Price }</p>
 							<section class="paid-booking-steps" aria-label="Manual payment steps">
@@ -921,10 +1234,11 @@ templ PublicBookingPage(page BookingPage) {
 								</ol>
 							</section>
 						}
-						<div class="booking-support">
+						<details class="booking-support">
+							<summary>Need help?</summary>
 							<p class="booking-contact">{ page.ContactCopy }</p>
 							<p class="booking-policy">{ page.PolicyCopy }</p>
-						</div>
+						</details>
 					</aside>
 					<div id="booking-calendar" class="booking-calendar-frame">
 						@BookingCalendarPartial(page.Calendar)
@@ -939,36 +1253,37 @@ templ PublicBookingPage(page BookingPage) {
 templ BookingCalendarPartial(calendar BookingCalendar) {
 	<form class="booking-form booking-flow" method="post" action={ templ.URL(calendar.BookURL) } data-calendar-target data-booking-flow x-data={ bookingFlowData(calendar) }>
 		<section class="booking-calendar-region calendar-view">
-			<div class="calendar-head">
-				<div>
+			<div class="calendar-toolbar">
+				<div class="calendar-head">
 					<p class="eyebrow">Choose a date</p>
 					if calendar.View == "week" {
-						<h2>{ calendar.Week.Title }</h2>
+						<h2 tabindex="-1" data-calendar-heading>{ calendar.Week.Title }</h2>
 					} else {
-						<h2>{ calendar.Month.Title }</h2>
+						<h2 tabindex="-1" data-calendar-heading>{ calendar.Month.Title }</h2>
 					}
 				</div>
-				<div class="view-switch" aria-label="Calendar view">
-					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.PageURL + "?view=month&date=" + calendar.Day.Date) } data-calendar-url={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-get={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=month&date=" + calendar.Day.Date }>Month</a>
-					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.PageURL + "?view=week&date=" + calendar.Day.Date) } data-calendar-url={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-get={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=week&date=" + calendar.Day.Date }>Week</a>
-				</div>
-			</div>
-			<div class="calendar-nav" aria-label="Calendar navigation">
+				<nav class="calendar-nav" aria-label="Calendar navigation">
 				if calendar.View == "week" {
-					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Week.PreviousURL) } data-calendar-url={ calendar.Week.PreviousPartial } hx-get={ calendar.Week.PreviousPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Week.PreviousURL }>Previous week</a>
-					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Week.NextURL) } data-calendar-url={ calendar.Week.NextPartial } hx-get={ calendar.Week.NextPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Week.NextURL }>Next week</a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Week.PreviousURL) } data-calendar-url={ calendar.Week.PreviousPartial } hx-get={ calendar.Week.PreviousPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Week.PreviousURL }>Previous<span class="calendar-nav-suffix">{ " week" }</span></a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Week.NextURL) } data-calendar-url={ calendar.Week.NextPartial } hx-get={ calendar.Week.NextPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Week.NextURL }>Next<span class="calendar-nav-suffix">{ " week" }</span></a>
 				} else {
-					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Month.PreviousURL) } data-calendar-url={ calendar.Month.PreviousPartial } hx-get={ calendar.Month.PreviousPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Month.PreviousURL }>Previous month</a>
-					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Month.NextURL) } data-calendar-url={ calendar.Month.NextPartial } hx-get={ calendar.Month.NextPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Month.NextURL }>Next month</a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Month.PreviousURL) } data-calendar-url={ calendar.Month.PreviousPartial } hx-get={ calendar.Month.PreviousPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Month.PreviousURL }>Previous<span class="calendar-nav-suffix">{ " month" }</span></a>
+					<a class="calendar-chip" data-calendar-link href={ templ.URL(calendar.Month.NextURL) } data-calendar-url={ calendar.Month.NextPartial } hx-get={ calendar.Month.NextPartial } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.Month.NextURL }>Next<span class="calendar-nav-suffix">{ " month" }</span></a>
 				}
+				</nav>
 			</div>
+			<p class="timezone-strip">Times shown in <strong>{ calendar.Timezone }</strong></p>
+			<nav class="booking-view-switch" aria-label="Calendar view">
+				<a class={ templ.KV("calendar-chip", true), templ.KV("active-calendar-chip", calendar.View == "month") } aria-current={ scheduledViewAriaCurrent(calendar.View, "month") } data-calendar-link href={ templ.URL(calendar.PageURL + "?view=month&date=" + calendar.Day.Date) } data-calendar-url={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-get={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=month&date=" + calendar.Day.Date }>Month</a>
+				<a class={ templ.KV("calendar-chip", true), templ.KV("active-calendar-chip", calendar.View == "week") } aria-current={ scheduledViewAriaCurrent(calendar.View, "week") } data-calendar-link href={ templ.URL(calendar.PageURL + "?view=week&date=" + calendar.Day.Date) } data-calendar-url={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-get={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=week&date=" + calendar.Day.Date }>Week</a>
+			</nav>
 			if calendar.View == "week" {
 				@BookingWeekPartial(calendar.Week)
 			} else {
 				@BookingMonthPartial(calendar.Month)
 			}
 		</section>
-		<section class="booking-panel booking-panel-region" data-slot-step>
+		<section id="booking-times" class="booking-panel booking-panel-region" data-slot-step tabindex="-1" aria-live="polite">
 			if calendar.View == "week" {
 				<div class="day-slots week-form-note">
 					<p class="eyebrow">Choose a time</p>
@@ -978,13 +1293,13 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 				@BookingSlotsPartial(calendar.Day)
 			}
 		</section>
-		<section class="booking-confirmation" data-confirmation-step x-bind:hidden="!confirming" x-show="confirming">
+		<section class="booking-confirmation" data-confirmation-step x-bind:hidden="!confirming" x-show="confirming" aria-labelledby="booking-details-heading">
 			if calendar.Error != "" {
-				<p class="form-status error-status">{ calendar.Error }</p>
+				<p class="form-status error-status" role="alert">{ calendar.Error }</p>
 			}
 			<aside class="booking-confirmation-summary">
 				<p class="eyebrow">Your selection</p>
-				<h2>{ calendar.EventName }</h2>
+					<h2 id="booking-details-heading" tabindex="-1" x-ref="confirmationHeading">{ calendar.EventName }</h2>
 					<dl class="meeting-details">
 						<div><dt>Date</dt><dd data-selected-date>-</dd></div>
 						<div><dt>Time</dt><dd><span data-selected-time>-</span></dd></div>
@@ -1018,29 +1333,38 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 					<input type="email" name="customer_email" autocomplete="email" value={ calendar.CustomerEmail } required/>
 				</label>
 				<label class="field">
-					<span>Phone <small>optional</small></span>
-					<input name="customer_phone" autocomplete="tel" value={ calendar.CustomerPhone }/>
-				</label>
-				<label class="field">
 					<span>{ calendar.InviteeQuestion } <small>optional</small></span>
 					<textarea name="customer_notes" rows="5">{ calendar.CustomerNotes }</textarea>
 				</label>
-				<div class="guest-list" data-guest-list>
-					for _, email := range calendar.GuestEmails {
-						<label class="field">
-							<span>Guest email <small>optional</small></span>
-							<input type="email" name="guest_email" value={ email }/>
-						</label>
-					}
-				</div>
-				<button class="text-button" type="button" data-add-guest>Add guest</button>
+				<details class="optional-booking-fields">
+					<summary>Add phone or guests</summary>
+					<label class="field">
+						<span>Phone <small>optional</small></span>
+						<input name="customer_phone" autocomplete="tel" value={ calendar.CustomerPhone }/>
+					</label>
+					<div class="guest-list" data-guest-list>
+						if len(calendar.GuestEmails) == 0 {
+							<label class="field guest-row">
+								<span>Guest email <small>optional</small></span>
+								<input type="email" name="guest_email" autocomplete="email"/>
+							</label>
+						}
+						for _, email := range calendar.GuestEmails {
+							<label class="field guest-row">
+								<span>Guest email <small>optional</small></span>
+								<input type="email" name="guest_email" autocomplete="email" value={ email }/>
+							</label>
+						}
+					</div>
+					<button class="text-button" type="button" data-add-guest>Add another guest</button>
+				</details>
 				<div class="confirmation-actions">
-					<button class="button secondary-button" type="button" data-booking-back x-on:click="backToSlots()">Choose another time</button>
 					if calendar.Paid {
 						<button class="button" type="submit">Hold time for payment</button>
 					} else {
 						<button class="button" type="submit">Confirm booking</button>
 					}
+					<button class="text-button" type="button" data-booking-back x-on:click="backToSlots()">Choose another time</button>
 				</div>
 			</div>
 		</section>
@@ -1048,16 +1372,18 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 }
 
 templ BookingMonthPartial(month MonthCalendar) {
+	<div class="month-weekdays" aria-hidden="true">
+		<span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+	</div>
 	<div class="month-grid" aria-label="Available days">
 		for _, day := range month.Days {
 			if day.Available {
-				<a class={ calendarDayClass(day) } href={ templ.URL(day.URL) } data-calendar-link data-calendar-url={ day.PartialURL } hx-get={ day.PartialURL } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ day.URL }>
-					<span>{ day.Weekday }</span>
+				<a class={ calendarDayClass(day) } href={ templ.URL(day.URL + "#booking-times") } data-calendar-link data-calendar-url={ day.PartialURL } hx-get={ day.PartialURL } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ day.URL } aria-label={ day.Label } aria-current={ calendarAriaCurrent(day) }>
 					<strong>{ day.DayNumber }</strong>
+					<span class="availability-dot" aria-hidden="true"></span>
 				</a>
 			} else {
-				<span class={ calendarDayClass(day) } aria-disabled="true">
-					<span>{ day.Weekday }</span>
+				<span class={ calendarDayClass(day) } aria-disabled="true" aria-label={ day.Label }>
 					<strong>{ day.DayNumber }</strong>
 				</span>
 			}
@@ -1095,24 +1421,27 @@ templ BookingSlotsPartial(selector SlotSelector) {
 		<div class="calendar-head">
 			<div>
 				<p class="eyebrow">Choose a time</p>
-				<h2>{ selector.Date }</h2>
+				<h2>{ selector.DateLabel }</h2>
+				<p class="slot-timezone">{ selector.Timezone }</p>
 			</div>
 		</div>
 		if selector.Error != "" {
 			<p class="empty">{ selector.Error }</p>
 		} else if len(selector.Slots) == 0 {
-			<p class="empty">No open slots on this date. Try another date or switch to Week view.</p>
+			<p class="empty">No open slots on this date. Choose another available date.</p>
 		} else {
-			<div class="slot-options">
+			<fieldset class="slot-options">
+				<legend class="sr-only">Available times for { selector.DateLabel } in { selector.Timezone }</legend>
 				for _, slot := range selector.Slots {
 					<label class="slot-option">
-						<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ selector.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
+						<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ selector.DateLabel } data-slot-time={ slot.Label + " - " + slot.EndLabel } aria-label={ slot.Label + " to " + slot.EndLabel + " " + selector.Timezone } x-on:change="selectSlot($event)"/>
 						<span class="slot-time">{ slot.Label }</span>
+						<span class="slot-end">{ slot.EndLabel }</span>
 						<span class="slot-state slot-state-available">Select</span>
 						<span class="slot-state slot-state-selected">Selected</span>
 					</label>
 				}
-			</div>
+			</fieldset>
 		}
 	</div>
 }

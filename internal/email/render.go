@@ -8,6 +8,9 @@ import (
 
 type BookingEmailData struct {
 	BookingUID     string
+	OrganizerEmail string
+	Sequence       int
+	DTStamp        time.Time
 	EventName      string
 	CustomerName   string
 	CustomerEmail  string
@@ -40,7 +43,7 @@ type HostBookingEmailData struct {
 }
 
 func RenderBookingConfirmation(data BookingEmailData) (Message, error) {
-	if err := data.validate(); err != nil {
+	if err := data.validateInvitation(); err != nil {
 		return Message{}, err
 	}
 
@@ -77,7 +80,7 @@ func RenderBookingPendingPayment(data BookingEmailData) (Message, error) {
 }
 
 func RenderBookingCancellation(data BookingEmailData) (Message, error) {
-	if err := data.validate(); err != nil {
+	if err := data.validateInvitation(); err != nil {
 		return Message{}, err
 	}
 
@@ -156,6 +159,19 @@ func (d BookingEmailData) validate() error {
 		return fmt.Errorf("booking end must be after start")
 	}
 
+	return nil
+}
+
+func (d BookingEmailData) validateInvitation() error {
+	if err := d.validate(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(d.OrganizerEmail) == "" {
+		return fmt.Errorf("organizer email is required")
+	}
+	if d.Sequence < 0 {
+		return fmt.Errorf("iCalendar sequence must not be negative")
+	}
 	return nil
 }
 

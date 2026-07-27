@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -74,6 +75,12 @@ func NewAdminStatusHandler(repo any, config RouterConfig) http.Handler {
 		}
 
 		page := buildAdminStatusPage(repo, config)
+		workspaceSlug := strings.TrimSpace(r.URL.Query().Get("workspace"))
+		if workspaceSlug == "" {
+			workspaceSlug = "default"
+		}
+		page.WorkspaceURL = "/app/pages/" + url.PathEscape(workspaceSlug) + "/workspace"
+		page.UsersURL = "/admin/users?workspace=" + url.QueryEscape(workspaceSlug)
 		if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
 			page.EmailTestRecipient = user.Email
 		}
@@ -84,24 +91,28 @@ func NewAdminStatusHandler(repo any, config RouterConfig) http.Handler {
 
 func buildAdminStatusPage(repo any, config RouterConfig) webui.AdminStatusPage {
 	page := webui.AdminStatusPage{
-		DatabaseStatus:       "Unavailable",
-		MigrationVersion:     "Unavailable",
-		MigrationStatus:      "Unavailable",
-		BuildInfo:            buildInfo(config.Version),
-		PublicURLStatus:      configuredLabel(strings.TrimSpace(config.PublicURL) != ""),
-		SecureCookiesStatus:  enabledLabel(config.SecureCookies),
-		SMTPStatus:           configuredLabel(config.SMTPConfigured),
-		ProductionWarnings:   productionWarnings(config),
-		EmailWorkerStatus:    disabledLabel(config.EmailWorkerDisabled),
-		EmailWorkerConfig:    emailWorkerConfigLabel(config),
-		EmailWorkerLastRun:   lastRunLabel(config.EmailWorkerLastRun),
-		EmailWorkerFreshness: workerFreshnessLabel(config.EmailWorkerDisabled, config.EmailWorkerInterval, config.EmailWorkerLastRun),
-		PaidExpiryStatus:     disabledLabel(config.PendingPaidBookingExpiryInterval <= 0),
-		PaidExpiryConfig:     intervalLabel(config.PendingPaidBookingExpiryInterval),
-		PaidExpiryLastRun:    lastRunLabel(config.PendingPaidBookingExpiryLastRun),
-		PaidExpiryFreshness:  workerFreshnessLabel(config.PendingPaidBookingExpiryInterval <= 0, config.PendingPaidBookingExpiryInterval, config.PendingPaidBookingExpiryLastRun),
-		CalendarWarningsNote: "Unavailable",
-		CalendarFailuresNote: "Unavailable",
+		DatabaseStatus:          "Unavailable",
+		MigrationVersion:        "Unavailable",
+		MigrationStatus:         "Unavailable",
+		BuildInfo:               buildInfo(config.Version),
+		PublicURLStatus:         configuredLabel(strings.TrimSpace(config.PublicURL) != ""),
+		SecureCookiesStatus:     enabledLabel(config.SecureCookies),
+		SMTPStatus:              configuredLabel(config.SMTPConfigured),
+		ProductionWarnings:      productionWarnings(config),
+		EmailWorkerStatus:       disabledLabel(config.EmailWorkerDisabled),
+		EmailWorkerConfig:       emailWorkerConfigLabel(config),
+		EmailWorkerLastRun:      lastRunLabel(config.EmailWorkerLastRun),
+		EmailWorkerFreshness:    workerFreshnessLabel(config.EmailWorkerDisabled, config.EmailWorkerInterval, config.EmailWorkerLastRun),
+		PaidExpiryStatus:        disabledLabel(config.PendingPaidBookingExpiryInterval <= 0),
+		PaidExpiryConfig:        intervalLabel(config.PendingPaidBookingExpiryInterval),
+		PaidExpiryLastRun:       lastRunLabel(config.PendingPaidBookingExpiryLastRun),
+		PaidExpiryFreshness:     workerFreshnessLabel(config.PendingPaidBookingExpiryInterval <= 0, config.PendingPaidBookingExpiryInterval, config.PendingPaidBookingExpiryLastRun),
+		CalendarWorkerStatus:    disabledLabel(config.CalendarSyncInterval <= 0),
+		CalendarWorkerConfig:    intervalLabel(config.CalendarSyncInterval),
+		CalendarWorkerLastRun:   lastRunLabel(config.CalendarSyncLastRun),
+		CalendarWorkerFreshness: workerFreshnessLabel(config.CalendarSyncInterval <= 0, config.CalendarSyncInterval, config.CalendarSyncLastRun),
+		CalendarWarningsNote:    "Unavailable",
+		CalendarFailuresNote:    "Unavailable",
 	}
 	page.Onboarding = buildAdminOnboardingChecklist(repo, config)
 	page.ReadinessTitle, page.ReadinessCopy = adminReadinessSummary(page.Onboarding)
@@ -242,12 +253,12 @@ func adminCalendarLastSyncLabel(lastSyncAt time.Time) string {
 func adminCalendarWarning(source calendar.Source, threshold time.Duration) string {
 	if source.LastSuccessfulSyncAt.IsZero() {
 		if !source.LastFailedSyncAt.IsZero() {
-			return "Last manual sync failed and no successful sync has completed; public availability does not include this calendar until manual sync succeeds."
+			return "Last sync failed and no successful sync has completed; public availability does not include this calendar until automatic sync succeeds."
 		}
-		return "Enabled source has never synced; public availability does not include this calendar until manual sync succeeds."
+		return "Enabled source has never synced; public availability does not include this calendar until automatic sync succeeds."
 	}
 	if !source.LastFailedSyncAt.IsZero() && source.LastFailedSyncAt.After(source.LastSuccessfulSyncAt) {
-		return "Last manual sync failed; availability may be stale until sync succeeds."
+		return "Last sync failed; availability may be stale until automatic sync succeeds."
 	}
 	return fmt.Sprintf("Last successful sync is older than %s; availability may be stale until sync succeeds.", threshold)
 }

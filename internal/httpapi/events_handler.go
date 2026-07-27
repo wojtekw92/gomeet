@@ -220,6 +220,7 @@ func handleEventBookingWithConfig(w http.ResponseWriter, r *http.Request, repo e
 		},
 		PageSlug:          config.PageSlug,
 		HostUserUID:       config.HostUserUID,
+		OrganizerEmail:    config.OrganizerEmail,
 		EventSlug:         config.Slug,
 		Paid:              config.Paid,
 		PaymentTTL:        config.PaymentTTL,

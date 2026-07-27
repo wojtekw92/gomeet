@@ -366,7 +366,9 @@ Workspace UI check:
 
 - Open `http://localhost:8080/app/pages/default/workspace`.
 - In Calendar sync, save an invalid URL such as `http://127.0.0.1/calendar.ics` and confirm a friendly error is shown.
-- Save a valid HTTPS iCal URL and run sync if a real smoke calendar feed is available.
+- Save and enable a valid HTTPS iCal URL, click `Sync now`, and confirm imported busy windows block matching public slots.
+- Wait for `GOMEET_CALENDAR_SYNC_INTERVAL` or temporarily use a short interval, then confirm the last successful sync advances without another manual action.
+- Restart GoMeet and confirm the calendar worker records its startup run in `/admin/status`.
 
 ## CSRF And Reverse Proxy Sanity
 

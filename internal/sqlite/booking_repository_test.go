@@ -51,6 +51,32 @@ func TestBookingRepositorySavesAndListsBusyWindows(t *testing.T) {
 	assertTimeRangesEqual(t, busy, want)
 }
 
+func TestBookingRepositorySnapshotsOrganizerWhenBookingOmitsIt(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	saved := validBooking("uid_organizer_fallback", time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC), time.Date(2026, time.January, 12, 9, 30, 0, 0, time.UTC))
+	saved.OrganizerEmail = ""
+	if err := repo.SaveBooking(saved); err != nil {
+		t.Fatalf("SaveBooking returned error: %v", err)
+	}
+
+	loaded, err := repo.LoadBookingByUID(saved.UID)
+	if err != nil {
+		t.Fatalf("LoadBookingByUID returned error: %v", err)
+	}
+	if loaded.OrganizerEmail != "system@gomeet.local" {
+		t.Fatalf("organizer email = %q, want system@gomeet.local", loaded.OrganizerEmail)
+	}
+}
+
 func TestBookingRepositoryLoadSessionHonorsExpiry(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -113,6 +139,181 @@ func TestBookingRepositoryCreateLoginUserPersistsAdminAndRejectsDuplicateEmail(t
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("duplicate CreateLoginUser error = %v, want friendly duplicate error", err)
 	}
+}
+
+func TestBookingRepositoryListsWorkspaceIdentityAndEnablesLogin(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO users (uid, email, name) VALUES ('alice', 'alice@gomeet.local', 'Alice')`); err != nil {
+		t.Fatalf("insert workspace identity: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	users, err := repo.ListUsers()
+	if err != nil {
+		t.Fatalf("ListUsers returned error: %v", err)
+	}
+	var alice auth.ManagedUser
+	for _, user := range users {
+		if user.UID == "alice" {
+			alice = user
+		}
+	}
+	if alice.UID == "" || alice.HasPassword {
+		t.Fatalf("Alice = %#v, want visible identity without login", alice)
+	}
+	if err := repo.EnableLoginUser("alice", "alice-password-hash"); err != nil {
+		t.Fatalf("EnableLoginUser returned error: %v", err)
+	}
+	loaded, err := repo.LoadLoginUserByEmail("alice@gomeet.local")
+	if err != nil {
+		t.Fatalf("LoadLoginUserByEmail returned error: %v", err)
+	}
+	if loaded.PasswordHash != "alice-password-hash" {
+		t.Fatalf("PasswordHash = %q, want enabled login hash", loaded.PasswordHash)
+	}
+}
+
+func TestBookingRepositoryUpdatesGlobalAccessAndDeactivatesLoginUser(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	if _, err := repo.CreateLoginUser("admin@example.com", "Admin", "admin-hash", true); err != nil {
+		t.Fatalf("CreateLoginUser admin returned error: %v", err)
+	}
+	member, err := repo.CreateLoginUser("member@example.com", "Member", "member-hash", false)
+	if err != nil {
+		t.Fatalf("CreateLoginUser member returned error: %v", err)
+	}
+	if err := repo.SetUserAdmin(member.UID, true); err != nil {
+		t.Fatalf("SetUserAdmin promote returned error: %v", err)
+	}
+	loaded, err := repo.LoadLoginUserByEmail(member.Email)
+	if err != nil || !loaded.IsAdmin {
+		t.Fatalf("promoted user = %#v, error %v", loaded, err)
+	}
+	if err := repo.SetUserAdmin(member.UID, false); err != nil {
+		t.Fatalf("SetUserAdmin demote returned error: %v", err)
+	}
+	loaded, err = repo.LoadLoginUserByEmail(member.Email)
+	if err != nil || loaded.IsAdmin {
+		t.Fatalf("demoted user = %#v, error %v", loaded, err)
+	}
+	if err := repo.AddPageMember("default", member.UID, "member"); err != nil {
+		t.Fatalf("AddPageMember returned error: %v", err)
+	}
+	if err := repo.CreateSession("member-session", loaded.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("CreateSession returned error: %v", err)
+	}
+	if err := repo.DeactivateLoginUser(member.UID); err != nil {
+		t.Fatalf("DeactivateLoginUser returned error: %v", err)
+	}
+	if _, err := repo.LoadLoginUserByEmail(member.Email); err == nil {
+		t.Fatalf("LoadLoginUserByEmail returned nil error for removed user")
+	}
+	if _, err := repo.LoadSession("member-session", time.Now()); err == nil {
+		t.Fatalf("LoadSession returned nil error for removed user")
+	}
+	users, err := repo.ListUsers()
+	if err != nil {
+		t.Fatalf("ListUsers returned error: %v", err)
+	}
+	for _, user := range users {
+		if user.UID == member.UID {
+			t.Fatalf("ListUsers includes removed user: %#v", user)
+		}
+	}
+	var memberships int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM page_members JOIN users ON users.id = page_members.user_id WHERE users.uid = ?`, member.UID).Scan(&memberships); err != nil {
+		t.Fatalf("count memberships: %v", err)
+	}
+	if memberships != 0 {
+		t.Fatalf("member memberships = %d, want 0", memberships)
+	}
+}
+
+func TestBookingRepositoryProtectsLastGlobalAdministrator(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	admin, err := repo.CreateLoginUser("admin@example.com", "Admin", "admin-hash", true)
+	if err != nil {
+		t.Fatalf("CreateLoginUser returned error: %v", err)
+	}
+	assertErrorContains(t, repo.SetUserAdmin(admin.UID, false), "last global administrator")
+	assertErrorContains(t, repo.DeactivateLoginUser(admin.UID), "last global administrator")
+}
+
+func TestBookingRepositoryReactivatesRemovedLoginUser(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	user, err := repo.CreateLoginUser("member@example.com", "Member", "old-hash", false)
+	if err != nil {
+		t.Fatalf("CreateLoginUser returned error: %v", err)
+	}
+	if err := repo.DeactivateLoginUser(user.UID); err != nil {
+		t.Fatalf("DeactivateLoginUser returned error: %v", err)
+	}
+	reactivated, err := repo.CreateLoginUser("member@example.com", "Member Again", "new-hash", true)
+	if err != nil {
+		t.Fatalf("CreateLoginUser reactivation returned error: %v", err)
+	}
+	if reactivated.UID != user.UID || !reactivated.IsAdmin {
+		t.Fatalf("reactivated user = %#v, want original UID and admin", reactivated)
+	}
+	loaded, err := repo.LoadLoginUserByEmail("member@example.com")
+	if err != nil || loaded.PasswordHash != "new-hash" || !loaded.IsAdmin {
+		t.Fatalf("loaded reactivated user = %#v, error %v", loaded, err)
+	}
+}
+
+func TestBookingRepositoryRejectsRemovingUserWithCalendarSource(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	user, err := repo.CreateLoginUser("member@example.com", "Member", "hash", false)
+	if err != nil {
+		t.Fatalf("CreateLoginUser returned error: %v", err)
+	}
+	if _, err := repo.SaveCalendarSource(calendar.Source{HostUserUID: user.UID, Name: "work", URL: "https://example.com/work.ics", Enabled: true}); err != nil {
+		t.Fatalf("SaveCalendarSource returned error: %v", err)
+	}
+	assertErrorContains(t, repo.DeactivateLoginUser(user.UID), "owns events, bookings, or calendar sources")
 }
 
 func TestBookingRepositoryResetPasswordDeletesOnlyUsersSessions(t *testing.T) {
@@ -334,6 +535,16 @@ func TestBookingRepositorySavesAndListsCalendarSources(t *testing.T) {
 	if len(sources) != 1 || sources[0].Name != "work" || sources[0].URL != "https://example.com/work.ics" || !sources[0].Enabled {
 		t.Fatalf("sources = %#v, want work source", sources)
 	}
+	if _, err := repo.SaveCalendarSource(calendar.Source{HostUserUID: "host_a", Name: "disabled", URL: "https://example.com/disabled.ics", Enabled: false}); err != nil {
+		t.Fatalf("SaveCalendarSource disabled returned error: %v", err)
+	}
+	enabled, err := repo.ListEnabledCalendarSources()
+	if err != nil {
+		t.Fatalf("ListEnabledCalendarSources returned error: %v", err)
+	}
+	if len(enabled) != 1 || enabled[0].UID != saved.UID || !enabled[0].Enabled {
+		t.Fatalf("enabled sources = %#v, want only work", enabled)
+	}
 }
 
 func TestBookingRepositoryCalendarBusyWindowsBlockHost(t *testing.T) {
@@ -488,6 +699,63 @@ func TestMigrateVersion22AddsEventLocation(t *testing.T) {
 	var location string
 	if err := db.QueryRow(`SELECT location FROM event_types LIMIT 1`).Scan(&location); err != sql.ErrNoRows {
 		t.Fatalf("query event location error = %v, want sql.ErrNoRows", err)
+	}
+}
+
+func TestMigrateVersion23BackfillsOrganizerEmailAndInitialSequence(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	if _, err := db.Exec(`UPDATE users SET email = 'host@example.com' WHERE uid = 'system'`); err != nil {
+		t.Fatalf("update host email: %v", err)
+	}
+	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+	if _, err := db.Exec(`
+		INSERT INTO bookings (uid, manage_token, page_id, host_user_id, status, customer_name, customer_email, created_at, start_at, end_at)
+		SELECT 'legacy_uid', 'legacy_token', pages.id, users.id, ?, 'Ada', 'ada@example.com', ?, ?, ?
+		FROM pages, users WHERE pages.slug = 'default' AND users.uid = 'system'`,
+		booking.BookingStatusConfirmed, formatTime(start.Add(-time.Hour)), formatTime(start), formatTime(start.Add(30*time.Minute))); err != nil {
+		t.Fatalf("insert legacy booking: %v", err)
+	}
+	if _, err := db.Exec(`DELETE FROM schema_migrations WHERE version = 23`); err != nil {
+		t.Fatalf("delete migration 23: %v", err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatalf("rerun migration 23: %v", err)
+	}
+
+	var organizer string
+	var sequence int
+	if err := db.QueryRow(`SELECT organizer_email, ical_sequence FROM bookings WHERE uid = 'legacy_uid'`).Scan(&organizer, &sequence); err != nil {
+		t.Fatalf("load migrated booking: %v", err)
+	}
+	if organizer != "host@example.com" || sequence != 0 {
+		t.Fatalf("organizer/sequence = %q/%d, want host@example.com/0", organizer, sequence)
+	}
+}
+
+func TestMigrateVersion24AddsActiveLoginUsers(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	var active int
+	if err := db.QueryRow(`SELECT is_active FROM users WHERE uid = 'system'`).Scan(&active); err != nil {
+		t.Fatalf("query active user: %v", err)
+	}
+	if active != 1 {
+		t.Fatalf("system is_active = %d, want 1", active)
 	}
 }
 
@@ -1364,6 +1632,9 @@ func TestBookingRepositoryRescheduleReleasesOldSlotAndBlocksNewSlot(t *testing.T
 	if !rescheduled.Start.Equal(newStart) || !rescheduled.End.Equal(newEnd) {
 		t.Fatalf("rescheduled time = %v-%v, want %v-%v", rescheduled.Start, rescheduled.End, newStart, newEnd)
 	}
+	if rescheduled.Sequence != 1 {
+		t.Fatalf("sequence = %d, want 1", rescheduled.Sequence)
+	}
 	if err := repo.SaveBooking(validBooking("uid_2", oldStart, oldEnd)); err != nil {
 		t.Fatalf("SaveBooking old slot returned error: %v", err)
 	}
@@ -1780,6 +2051,8 @@ func TestBookingRepositoryConfirmPaidBooking(t *testing.T) {
 	pending.Status = booking.BookingStatusPending
 	pending.PaymentStatus = booking.PaymentStatusPending
 	pending.PaymentProviderID = "manual_123"
+	pending.OrganizerEmail = "host@example.com"
+	pending.Sequence = 2
 	pending.ExpiresAt = time.Date(2026, time.January, 1, 12, 15, 0, 0, time.UTC)
 	if err := repo.SaveBooking(pending); err != nil {
 		t.Fatalf("SaveBooking returned error: %v", err)
@@ -1796,6 +2069,9 @@ func TestBookingRepositoryConfirmPaidBooking(t *testing.T) {
 	}
 	if confirmed.PaymentProviderID != "manual_123" || !confirmed.PaidAt.Equal(paidAt) || !confirmed.ConfirmedAt.Equal(paidAt) || confirmed.ConfirmedBy != "admin_uid" {
 		t.Fatalf("payment fields = %#v, want manual_123/%v", confirmed, paidAt)
+	}
+	if confirmed.OrganizerEmail != "host@example.com" || confirmed.Sequence != 2 {
+		t.Fatalf("organizer/sequence = %q/%d, want host@example.com/2", confirmed.OrganizerEmail, confirmed.Sequence)
 	}
 	events, err := repo.LoadPaymentEventsForBooking("uid_1")
 	if err != nil {
@@ -2210,6 +2486,58 @@ func TestBookingRepositoryCancelFreesSlotAndAllowsRebooking(t *testing.T) {
 	}
 }
 
+func TestBookingRepositoryCancellationIncrementsSequenceOnlyOnTransition(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(map[bool]string{false: "customer", true: "force"}[force], func(t *testing.T) {
+			db, err := sql.Open("sqlite3", ":memory:")
+			if err != nil {
+				t.Fatalf("open sqlite: %v", err)
+			}
+			defer db.Close()
+			if err := Migrate(db); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			repo := NewBookingRepository(db)
+			start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+			saved := validBooking("uid_1", start, start.Add(30*time.Minute))
+			saved.Sequence = 4
+			if err := repo.SaveBooking(saved); err != nil {
+				t.Fatalf("SaveBooking: %v", err)
+			}
+
+			if force {
+				err = repo.ForceCancelBooking(saved.UID, "admin", "admin@example.com")
+			} else {
+				err = repo.CancelBooking(saved.UID, saved.ManageToken)
+			}
+			if err != nil {
+				t.Fatalf("cancel: %v", err)
+			}
+			loaded, err := repo.LoadBookingByUID(saved.UID)
+			if err != nil {
+				t.Fatalf("LoadBookingByUID: %v", err)
+			}
+			if loaded.Sequence != 5 || loaded.Status != booking.BookingStatusCancelled {
+				t.Fatalf("booking = %#v, want cancelled sequence 5", loaded)
+			}
+
+			if force {
+				err = repo.ForceCancelBooking(saved.UID, "admin", "admin@example.com")
+			} else {
+				err = repo.CancelBooking(saved.UID, saved.ManageToken)
+			}
+			assertErrorContains(t, err, "booking not found")
+			loaded, err = repo.LoadBookingByUID(saved.UID)
+			if err != nil {
+				t.Fatalf("LoadBookingByUID after repeat: %v", err)
+			}
+			if loaded.Sequence != 5 {
+				t.Fatalf("sequence after repeated cancel = %d, want 5", loaded.Sequence)
+			}
+		})
+	}
+}
+
 func TestBookingRepositoryCancelMissingBooking(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -2406,6 +2734,9 @@ func TestBookingRepositorySavesAndLoadsEventConfig(t *testing.T) {
 
 	if loaded.Slug != config.Slug || loaded.Name != config.Name || loaded.Description != config.Description || loaded.Location != config.Location || loaded.InviteeQuestion != config.InviteeQuestion || loaded.InviteeQuestionDefault != config.InviteeQuestionDefault || loaded.Timezone != config.Timezone {
 		t.Fatalf("loaded config = %#v, want %#v", loaded, config)
+	}
+	if loaded.OrganizerEmail != "system@gomeet.local" {
+		t.Fatalf("organizer email = %q, want system@gomeet.local", loaded.OrganizerEmail)
 	}
 	if loaded.Duration != config.Duration || loaded.SlotInterval != config.SlotInterval || loaded.MinNotice != config.MinNotice || loaded.MaxFuture != config.MaxFuture {
 		t.Fatalf("loaded durations = %#v, want %#v", loaded, config)
@@ -2792,15 +3123,16 @@ func assertPaymentEventTypes(t *testing.T, events []booking.PaymentEvent, want [
 
 func validBooking(uid string, start, end time.Time) booking.Booking {
 	return booking.Booking{
-		UID:           uid,
-		ManageToken:   "token_" + uid,
-		Status:        booking.BookingStatusConfirmed,
-		PaymentStatus: booking.PaymentStatusNone,
-		CustomerName:  "Ada Lovelace",
-		CustomerEmail: "ada@example.com",
-		Start:         start,
-		End:           end,
-		CreatedAt:     time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC),
+		UID:            uid,
+		ManageToken:    "token_" + uid,
+		OrganizerEmail: "host@example.com",
+		Status:         booking.BookingStatusConfirmed,
+		PaymentStatus:  booking.PaymentStatusNone,
+		CustomerName:   "Ada Lovelace",
+		CustomerEmail:  "ada@example.com",
+		Start:          start,
+		End:            end,
+		CreatedAt:      time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC),
 	}
 }
 

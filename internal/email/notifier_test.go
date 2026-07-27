@@ -15,12 +15,13 @@ func TestNotifierUsesPublicURLForGuestDeclineLinks(t *testing.T) {
 	notifier := NewNotifierWithPublicURL(sender, nil, "https://meet.example.com")
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	b := booking.Booking{
-		UID:           "booking 1",
-		ManageToken:   "manage token",
-		CustomerName:  "Ada Lovelace",
-		CustomerEmail: "ada@example.com",
-		Start:         start,
-		End:           start.Add(30 * time.Minute),
+		UID:            "booking 1",
+		ManageToken:    "manage token",
+		OrganizerEmail: "host@example.com",
+		CustomerName:   "Ada Lovelace",
+		CustomerEmail:  "ada@example.com",
+		Start:          start,
+		End:            start.Add(30 * time.Minute),
 		Guests: []booking.BookingGuest{{
 			UID:          "guest 1",
 			Email:        "grace@example.com",
@@ -46,11 +47,12 @@ func TestNotifierKeepsRelativeGuestDeclineLinksWithoutPublicURL(t *testing.T) {
 	notifier := NewNotifier(sender, nil)
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	b := booking.Booking{
-		UID:           "booking_1",
-		CustomerName:  "Ada Lovelace",
-		CustomerEmail: "ada@example.com",
-		Start:         start,
-		End:           start.Add(30 * time.Minute),
+		UID:            "booking_1",
+		OrganizerEmail: "host@example.com",
+		CustomerName:   "Ada Lovelace",
+		CustomerEmail:  "ada@example.com",
+		Start:          start,
+		End:            start.Add(30 * time.Minute),
 		Guests: []booking.BookingGuest{{
 			UID:          "guest_1",
 			Email:        "grace@example.com",
@@ -138,7 +140,7 @@ func TestNotifierPropagatesEventLocationToBookingEmailAndICal(t *testing.T) {
 	sender := &recordingSender{}
 	notifier := NewNotifier(sender, nil)
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
-	b := booking.Booking{UID: "booking_1", CustomerEmail: "ada@example.com", Start: start, End: start.Add(30 * time.Minute)}
+	b := booking.Booking{UID: "booking_1", OrganizerEmail: "host@example.com", CustomerEmail: "ada@example.com", Start: start, End: start.Add(30 * time.Minute)}
 
 	notifier.SendBookingConfirmation(context.Background(), booking.EventConfig{Name: "Intro Call", Location: "Room 4 or https://meet.example.com/intro"}, b, "/bookings/booking_1/manage")
 
@@ -148,6 +150,59 @@ func TestNotifierPropagatesEventLocationToBookingEmailAndICal(t *testing.T) {
 	msg := sender.messages[0]
 	if !strings.Contains(msg.TextBody, "Location: Room 4 or https://meet.example.com/intro") || len(msg.Attachments) != 1 || !strings.Contains(string(msg.Attachments[0].Data), "LOCATION:Room 4 or https://meet.example.com/intro") {
 		t.Fatalf("message missing location propagation: %#v", msg)
+	}
+}
+
+func TestNotifierUsesOrganizerSnapshotSequenceAndSharedDTStampForFanout(t *testing.T) {
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, nil)
+	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+	b := booking.Booking{
+		UID:            "booking_1",
+		OrganizerEmail: "snapshot@example.com",
+		Sequence:       7,
+		CustomerEmail:  "ada@example.com",
+		Start:          start,
+		End:            start.Add(30 * time.Minute),
+		Guests: []booking.BookingGuest{{
+			UID:          "guest_1",
+			Email:        "grace@example.com",
+			DeclineToken: "decline_1",
+			Status:       booking.BookingGuestStatusInvited,
+		}},
+	}
+
+	notifier.SendBookingConfirmation(context.Background(), booking.EventConfig{Name: "Intro Call", OrganizerEmail: "current@example.com"}, b, "/manage")
+
+	if len(sender.messages) != 2 {
+		t.Fatalf("sent messages = %d, want 2", len(sender.messages))
+	}
+	first := string(sender.messages[0].Attachments[0].Data)
+	second := string(sender.messages[1].Attachments[0].Data)
+	if first != second {
+		t.Fatalf("fanout iCal differs:\ncustomer:\n%s\nguest:\n%s", first, second)
+	}
+	for _, want := range []string{"UID:booking_1\r\n", "SEQUENCE:7\r\n", "ORGANIZER:mailto:snapshot@example.com\r\n"} {
+		if !strings.Contains(unfoldICal(first), want) {
+			t.Fatalf("iCal missing %q: %s", want, first)
+		}
+	}
+	if strings.Count(first, "DTSTAMP:") != 1 {
+		t.Fatalf("iCal DTSTAMP count = %d, want 1: %s", strings.Count(first, "DTSTAMP:"), first)
+	}
+}
+
+func TestNotifierFallsBackToEventOrganizerForLegacyBooking(t *testing.T) {
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, nil)
+	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+	b := booking.Booking{UID: "booking_1", CustomerEmail: "ada@example.com", Start: start, End: start.Add(30 * time.Minute)}
+
+	notifier.SendBookingConfirmation(context.Background(), booking.EventConfig{Name: "Intro Call", OrganizerEmail: "host@example.com"}, b, "/manage")
+
+	ical := string(sender.messages[0].Attachments[0].Data)
+	if !strings.Contains(ical, "ORGANIZER:mailto:host@example.com\r\n") {
+		t.Fatalf("iCal missing fallback organizer: %s", ical)
 	}
 }
 
@@ -186,14 +241,15 @@ func TestNotifierQueuesPaymentConfirmationWithoutSendingSynchronously(t *testing
 	notifier := NewNotifier(sender, repo)
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	b := booking.Booking{
-		UID:           "booking_1",
-		ManageToken:   "manage_token",
-		Status:        booking.BookingStatusConfirmed,
-		PaymentStatus: booking.PaymentStatusPaid,
-		CustomerName:  "Ada Lovelace",
-		CustomerEmail: "ada@example.com",
-		Start:         start,
-		End:           start.Add(30 * time.Minute),
+		UID:            "booking_1",
+		ManageToken:    "manage_token",
+		OrganizerEmail: "host@example.com",
+		Status:         booking.BookingStatusConfirmed,
+		PaymentStatus:  booking.PaymentStatusPaid,
+		CustomerName:   "Ada Lovelace",
+		CustomerEmail:  "ada@example.com",
+		Start:          start,
+		End:            start.Add(30 * time.Minute),
 	}
 
 	notifier.SendBookingConfirmation(context.Background(), booking.EventConfig{Name: "Intro Call"}, b, "/bookings/booking_1/manage?token=manage_token")

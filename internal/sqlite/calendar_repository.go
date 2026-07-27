@@ -180,6 +180,34 @@ func (r BookingRepository) ListCalendarSourcesForHost(hostUserUID string) ([]cal
 	return sources, nil
 }
 
+func (r BookingRepository) ListEnabledCalendarSources() ([]calendar.Source, error) {
+	rows, err := r.db.Query(
+		`SELECT calendar_sources.uid, users.uid, calendar_sources.name, calendar_sources.url, calendar_sources.imported_busy_count
+		FROM calendar_sources
+		JOIN users ON users.id = calendar_sources.host_user_id
+		WHERE calendar_sources.enabled = 1 AND trim(calendar_sources.url) <> '' AND users.is_active = 1
+		ORDER BY users.uid, calendar_sources.name`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query enabled calendar sources: %w", err)
+	}
+	defer rows.Close()
+
+	sources := make([]calendar.Source, 0)
+	for rows.Next() {
+		var source calendar.Source
+		if err := rows.Scan(&source.UID, &source.HostUserUID, &source.Name, &source.URL, &source.ImportedBusy); err != nil {
+			return nil, fmt.Errorf("scan enabled calendar source: %w", err)
+		}
+		source.Enabled = true
+		sources = append(sources, source)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate enabled calendar sources: %w", err)
+	}
+	return sources, nil
+}
+
 func (r BookingRepository) SaveCalendarSyncResult(source calendar.Source) error {
 	hostUserUID := defaultString(strings.TrimSpace(source.HostUserUID), "system")
 	name := strings.TrimSpace(source.Name)

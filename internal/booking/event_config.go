@@ -12,6 +12,7 @@ const maxEventLocationLength = 500
 type EventConfig struct {
 	PageSlug               string
 	HostUserUID            string
+	OrganizerEmail         string
 	Slug                   string
 	Name                   string
 	Description            string

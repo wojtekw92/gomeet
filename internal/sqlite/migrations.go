@@ -158,6 +158,62 @@ func Migrate(db *sql.DB) error {
 	if err := migrateVersion22(db); err != nil {
 		return err
 	}
+	if err := migrateVersion23(db); err != nil {
+		return err
+	}
+	if err := migrateVersion24(db); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func migrateVersion24(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 24)`).Scan(&exists); err != nil {
+		return fmt.Errorf("check schema version 24: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+
+	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))`); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return fmt.Errorf("migrate schema version 24: %w", err)
+	}
+	if err := recordMigration(db, 24); err != nil {
+		return err
+	}
+	return nil
+}
+
+func migrateVersion23(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 23)`).Scan(&exists); err != nil {
+		return fmt.Errorf("check schema version 23: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+
+	statements := []string{
+		`ALTER TABLE bookings ADD COLUMN organizer_email TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE bookings ADD COLUMN ical_sequence INTEGER NOT NULL DEFAULT 0 CHECK (ical_sequence >= 0)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("migrate schema version 23: %w", err)
+		}
+	}
+	if _, err := db.Exec(`
+		UPDATE bookings
+		SET organizer_email = COALESCE((SELECT users.email FROM users WHERE users.id = bookings.host_user_id), '')
+		WHERE organizer_email = ''
+	`); err != nil {
+		return fmt.Errorf("backfill booking organizer email: %w", err)
+	}
+	if err := recordMigration(db, 23); err != nil {
+		return err
+	}
 
 	return nil
 }

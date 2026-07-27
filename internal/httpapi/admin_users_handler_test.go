@@ -48,6 +48,9 @@ func TestAdminUsersHandlerCreatesAdminUser(t *testing.T) {
 	if repo.createdEmail != "admin@example.com" || !repo.createdAdmin {
 		t.Fatalf("created user = %q admin %v, want admin@example.com admin true", repo.createdEmail, repo.createdAdmin)
 	}
+	if location := response.Header().Get("Location"); location != "/admin/users?updated=user_created" {
+		t.Fatalf("redirect location = %q, want user-created feedback", location)
+	}
 }
 
 func TestAdminUsersHandlerShowsDuplicateEmailError(t *testing.T) {
@@ -59,6 +62,11 @@ func TestAdminUsersHandlerShowsDuplicateEmailError(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), "a user with this email already exists") {
 		t.Fatalf("body missing duplicate error: %s", response.Body.String())
+	}
+	for _, want := range []string{"value=\"Admin\"", "value=\"admin@example.com\"", "open"} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("body missing retained form value %q: %s", want, response.Body.String())
+		}
 	}
 }
 
@@ -77,19 +85,91 @@ func TestAdminUsersHandlerRejectsShortPassword(t *testing.T) {
 	}
 }
 
+func TestAdminUsersHandlerUpdatesGlobalAccess(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"set_global_access"}, "user_uid": {"member@example.com"}, "is_admin": {"1"}})
+
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d, body %s", response.Code, http.StatusSeeOther, response.Body.String())
+	}
+	if repo.globalAccessUID != "member@example.com" || !repo.globalAccessAdmin {
+		t.Fatalf("global access update = %q/%v, want member@example.com/true", repo.globalAccessUID, repo.globalAccessAdmin)
+	}
+}
+
+func TestAdminUsersHandlerRejectsChangingOwnGlobalAccess(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"set_global_access"}, "user_uid": {"admin@example.com"}})
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(response.Body.String(), "You cannot change your own global access") {
+		t.Fatalf("body missing self-access error: %s", response.Body.String())
+	}
+	if repo.globalAccessUID != "" {
+		t.Fatalf("SetUserAdmin called for current user")
+	}
+}
+
+func TestAdminUsersHandlerRemovesUser(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"remove_user"}, "user_uid": {"member@example.com"}})
+
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d, body %s", response.Code, http.StatusSeeOther, response.Body.String())
+	}
+	if repo.removedUserUID != "member@example.com" {
+		t.Fatalf("removed user = %q, want member@example.com", repo.removedUserUID)
+	}
+}
+
+func TestAdminUsersHandlerRejectsRemovingCurrentUser(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"remove_user"}, "user_uid": {"admin@example.com"}})
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(response.Body.String(), "You cannot remove your own user") {
+		t.Fatalf("body missing self-removal error: %s", response.Body.String())
+	}
+	if repo.removedUserUID != "" {
+		t.Fatalf("DeactivateLoginUser called for current user")
+	}
+}
+
+func TestAdminUsersHandlerEnablesLoginForWorkspaceIdentity(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"enable_login"}, "user_uid": {"alice"}, "password": {"change-me"}})
+
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d, body %s", response.Code, http.StatusSeeOther, response.Body.String())
+	}
+	if repo.enabledLoginUID != "alice" || repo.enabledPasswordHash == "" {
+		t.Fatalf("enabled login = %q/%q, want alice/non-empty hash", repo.enabledLoginUID, repo.enabledPasswordHash)
+	}
+}
+
 func postAdminUsersHandlerForm(repo *adminUsersHandlerRepo, form url.Values) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.CurrentUser{UID: "admin@example.com", Email: "admin@example.com", IsAdmin: true}))
 	response := httptest.NewRecorder()
 	NewAdminUsersHandler(repo).ServeHTTP(response, request)
 	return response
 }
 
 type adminUsersHandlerRepo struct {
-	createErr       error
-	createdEmail    string
-	createdAdmin    bool
-	addMemberCalled bool
+	createErr           error
+	createdEmail        string
+	createdAdmin        bool
+	addMemberCalled     bool
+	globalAccessUID     string
+	globalAccessAdmin   bool
+	removedUserUID      string
+	enabledLoginUID     string
+	enabledPasswordHash string
 }
 
 func (r *adminUsersHandlerRepo) ListUsers() ([]auth.ManagedUser, error) {
@@ -119,5 +199,22 @@ func (r *adminUsersHandlerRepo) AddPageMember(pageSlug, userUID, role string) er
 }
 
 func (r *adminUsersHandlerRepo) RemovePageMember(pageSlug, userUID string) error {
+	return nil
+}
+
+func (r *adminUsersHandlerRepo) SetUserAdmin(userUID string, isAdmin bool) error {
+	r.globalAccessUID = userUID
+	r.globalAccessAdmin = isAdmin
+	return nil
+}
+
+func (r *adminUsersHandlerRepo) DeactivateLoginUser(userUID string) error {
+	r.removedUserUID = userUID
+	return nil
+}
+
+func (r *adminUsersHandlerRepo) EnableLoginUser(userUID, passwordHash string) error {
+	r.enabledLoginUID = userUID
+	r.enabledPasswordHash = passwordHash
 	return nil
 }

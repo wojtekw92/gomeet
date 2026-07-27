@@ -173,7 +173,6 @@ func handleAdminCancelBooking(w http.ResponseWriter, r *http.Request, repo admin
 		return
 	}
 
-	loaded, loadErr := repo.LoadBookingByUID(uid)
 	actorUID, actorEmail := currentPaymentActor(r)
 	if err := repo.ForceCancelBooking(uid, actorUID, actorEmail); err != nil {
 		if strings.Contains(err.Error(), "booking not found") {
@@ -183,8 +182,10 @@ func handleAdminCancelBooking(w http.ResponseWriter, r *http.Request, repo admin
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
-	if notifier != nil && loadErr == nil {
-		sendCancellationNotification(r, repo, notifier, loaded, publicURL)
+	if notifier != nil {
+		if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
+			sendCancellationNotification(r, repo, notifier, cancelled, publicURL)
+		}
 	}
 
 	w.WriteHeader(http.StatusNoContent)
@@ -221,7 +222,9 @@ func handleAdminPageCancelBooking(w http.ResponseWriter, r *http.Request, repo a
 		return
 	}
 	if notifier != nil {
-		sendCancellationNotification(r, repo, notifier, loaded, publicURL)
+		if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
+			sendCancellationNotification(r, repo, notifier, cancelled, publicURL)
+		}
 	}
 
 	w.WriteHeader(http.StatusNoContent)

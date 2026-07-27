@@ -6,7 +6,7 @@ GoMeet is a private-beta booking app for operators who want a small, self-hosted
 
 GoMeet helps a small operator publish booking links, collect appointment details, avoid obvious scheduling conflicts, and manage bookings from an admin workspace while keeping the application and SQLite data under their control.
 
-The product is intentionally simple: one operator runs the service, configures pages and events, connects SMTP, imports external busy time from iCal URLs, and confirms paid bookings manually.
+The product is intentionally simple: one operator runs the service, configures workspaces and events, connects SMTP, imports external busy time from iCal URLs on a periodic worker, and confirms paid bookings manually.
 
 ## Who It Is For
 
@@ -19,7 +19,7 @@ The product is intentionally simple: one operator runs the service, configures p
 
 - Buyers who need GoMeet hosted and operated for them.
 - Teams that require Stripe checkout, automatic payment settlement, refunds, or subscription billing inside the product.
-- Organizations that require OAuth calendar login, always-live calendar sync, or automatic two-way calendar writes.
+- Organizations that require OAuth calendar login, provider push notifications, or automatic two-way calendar writes.
 - Sales teams that need automatic round-robin routing, pooled availability, lead assignment, or marketplace-style provider matching.
 - Public self-serve signups where unknown users can create their own workspace without an operator.
 
@@ -27,6 +27,6 @@ The product is intentionally simple: one operator runs the service, configures p
 
 Manual payments are not a placeholder for broken checkout. In private beta, they are the supported payment model: GoMeet holds the slot, shows operator-provided payment instructions, records the customer's reference, and waits for an authenticated admin to confirm the booking.
 
-Calendar sync is also operator-controlled. GoMeet imports busy time from configured iCal URLs when sync is run, shows sync health in the admin UI, and rejects unsupported recurrence rules rather than guessing. It does not promise live OAuth calendar access or automatic calendar writes.
+Calendar sources are operator-controlled, while enabled iCal feeds sync automatically on startup and at a configurable interval. GoMeet shows worker and source health in the admin UI, retains Sync now for immediate verification, and rejects unsupported recurrence rules rather than guessing. It does not promise OAuth calendar access, provider push notifications, or automatic calendar writes.
 
 GoMeet assumes a self-hosted operator model. The operator is responsible for HTTPS, SMTP, backups, admin access, calendar source freshness, manual payment checks, and deciding when a beta deployment is ready for real invitees.

@@ -49,6 +49,8 @@ type RouterConfig struct {
 	EmailWorkerLastRun               func() time.Time
 	PendingPaidBookingExpiryInterval time.Duration
 	PendingPaidBookingExpiryLastRun  func() time.Time
+	CalendarSyncInterval             time.Duration
+	CalendarSyncLastRun              func() time.Time
 	CalendarFreshnessThreshold       time.Duration
 }
 

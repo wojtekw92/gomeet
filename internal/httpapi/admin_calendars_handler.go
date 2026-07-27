@@ -167,6 +167,8 @@ func handleAdminSyncCalendar(w http.ResponseWriter, r *http.Request, repo calend
 		writeJSONError(w, http.StatusBadRequest, "invalid_request", "calendar source is disabled")
 		return
 	}
+	unlock := calendar.LockSourceSync(source.UID)
+	defer unlock()
 
 	data := []byte(request.ICal)
 	if strings.TrimSpace(request.ICal) == "" {
@@ -196,7 +198,6 @@ func handleAdminSyncCalendar(w http.ResponseWriter, r *http.Request, repo calend
 func saveAdminCalendarSyncFailure(repo calendarRepository, source calendar.Source, result string) {
 	source.LastSyncAt = time.Now().UTC()
 	source.LastSyncResult = result
-	source.ImportedBusy = 0
 	_ = repo.SaveCalendarSyncResult(source)
 }
 

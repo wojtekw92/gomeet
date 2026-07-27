@@ -51,6 +51,8 @@ type Booking struct {
 	ManageToken       string
 	PageSlug          string
 	HostUserUID       string
+	OrganizerEmail    string
+	Sequence          int
 	EventSlug         string
 	Status            string
 	PaymentStatus     string
@@ -84,6 +86,7 @@ type CreateBookingRequest struct {
 	Slot              BookingSlotRequest
 	PageSlug          string
 	HostUserUID       string
+	OrganizerEmail    string
 	EventSlug         string
 	Paid              bool
 	PaymentTTL        time.Duration
@@ -197,21 +200,22 @@ func CreateBooking(req CreateBookingRequest) (Booking, error) {
 	}
 
 	booking := Booking{
-		UID:           uid,
-		ManageToken:   manageToken,
-		PageSlug:      pageSlug,
-		HostUserUID:   hostUserUID,
-		EventSlug:     eventSlug,
-		Status:        BookingStatusConfirmed,
-		PaymentStatus: PaymentStatusNone,
-		CustomerName:  customerName,
-		CustomerEmail: customerEmail,
-		CustomerPhone: strings.TrimSpace(req.CustomerPhone),
-		CustomerNotes: strings.TrimSpace(req.CustomerNotes),
-		Guests:        guests,
-		Start:         slot.Start,
-		End:           slot.End,
-		CreatedAt:     createdAt,
+		UID:            uid,
+		ManageToken:    manageToken,
+		PageSlug:       pageSlug,
+		HostUserUID:    hostUserUID,
+		OrganizerEmail: strings.TrimSpace(req.OrganizerEmail),
+		EventSlug:      eventSlug,
+		Status:         BookingStatusConfirmed,
+		PaymentStatus:  PaymentStatusNone,
+		CustomerName:   customerName,
+		CustomerEmail:  customerEmail,
+		CustomerPhone:  strings.TrimSpace(req.CustomerPhone),
+		CustomerNotes:  strings.TrimSpace(req.CustomerNotes),
+		Guests:         guests,
+		Start:          slot.Start,
+		End:            slot.End,
+		CreatedAt:      createdAt,
 	}
 	if req.Paid {
 		booking.Status = BookingStatusPending

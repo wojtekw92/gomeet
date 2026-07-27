@@ -36,7 +36,7 @@ func (r BookingRepository) BootstrapAdmin(email, name, passwordHash string) (aut
 
 func (r BookingRepository) AdminCount() (int, error) {
 	var count int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin = 1 AND password_hash <> ''`).Scan(&count); err != nil {
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1 AND password_hash <> ''`).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count admins: %w", err)
 	}
 	return count, nil
@@ -45,7 +45,7 @@ func (r BookingRepository) AdminCount() (int, error) {
 func (r BookingRepository) LoadLoginUserByEmail(email string) (auth.CurrentUser, error) {
 	var user auth.CurrentUser
 	var isAdmin int
-	err := r.db.QueryRow(`SELECT id, uid, email, name, password_hash, is_admin FROM users WHERE lower(email) = lower(?) AND password_hash <> ''`, strings.TrimSpace(email)).Scan(&user.ID, &user.UID, &user.Email, &user.Name, &user.PasswordHash, &isAdmin)
+	err := r.db.QueryRow(`SELECT id, uid, email, name, password_hash, is_admin FROM users WHERE lower(email) = lower(?) AND is_active = 1 AND password_hash <> ''`, strings.TrimSpace(email)).Scan(&user.ID, &user.UID, &user.Email, &user.Name, &user.PasswordHash, &isAdmin)
 	if err != nil {
 		return auth.CurrentUser{}, fmt.Errorf("load login user: %w", err)
 	}
@@ -66,7 +66,7 @@ func (r BookingRepository) ResetPassword(email, passwordHash string) error {
 	}
 	defer tx.Rollback()
 
-	result, err := tx.Exec(`UPDATE users SET password_hash = ?, updated_at = ? WHERE lower(email) = lower(?)`, passwordHash, formatTime(time.Now().UTC()), email)
+	result, err := tx.Exec(`UPDATE users SET password_hash = ?, updated_at = ? WHERE lower(email) = lower(?) AND is_active = 1`, passwordHash, formatTime(time.Now().UTC()), email)
 	if err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}
@@ -103,7 +103,24 @@ func (r BookingRepository) CreateLoginUser(email, name, passwordHash string, isA
 	}
 	uid := strings.ToLower(email)
 	now := formatTime(time.Now().UTC())
-	_, err := r.db.Exec(
+	var reactivatedUID string
+	err := r.db.QueryRow(
+		`UPDATE users SET name = ?, password_hash = ?, is_admin = ?, is_active = 1, updated_at = ?
+		WHERE lower(email) = lower(?) AND is_active = 0
+		RETURNING uid`,
+		name,
+		passwordHash,
+		boolInt(isAdmin),
+		now,
+		email,
+	).Scan(&reactivatedUID)
+	if err == nil {
+		return auth.ManagedUser{UID: reactivatedUID, Email: email, Name: name, IsAdmin: isAdmin, HasPassword: true}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return auth.ManagedUser{}, fmt.Errorf("reactivate user: %w", err)
+	}
+	_, err = r.db.Exec(
 		`INSERT INTO users (uid, email, name, password_hash, is_admin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		uid,
 		email,
@@ -123,7 +140,7 @@ func (r BookingRepository) CreateLoginUser(email, name, passwordHash string, isA
 }
 
 func (r BookingRepository) ListUsers() ([]auth.ManagedUser, error) {
-	rows, err := r.db.Query(`SELECT uid, email, name, is_admin, password_hash <> '' FROM users ORDER BY email`)
+	rows, err := r.db.Query(`SELECT uid, email, name, is_admin, password_hash <> '' FROM users WHERE is_active = 1 ORDER BY email`)
 	if err != nil {
 		return nil, fmt.Errorf("query users: %w", err)
 	}
@@ -144,6 +161,143 @@ func (r BookingRepository) ListUsers() ([]auth.ManagedUser, error) {
 		return nil, fmt.Errorf("iterate users: %w", err)
 	}
 	return users, nil
+}
+
+func (r BookingRepository) EnableLoginUser(userUID, passwordHash string) error {
+	userUID = strings.TrimSpace(userUID)
+	passwordHash = strings.TrimSpace(passwordHash)
+	if userUID == "" || passwordHash == "" {
+		return fmt.Errorf("user and password hash are required")
+	}
+	if strings.EqualFold(userUID, "system") {
+		return fmt.Errorf("system user login cannot be enabled")
+	}
+
+	var active, hasPassword int
+	if err := r.db.QueryRow(`SELECT is_active, password_hash <> '' FROM users WHERE uid = ?`, userUID).Scan(&active, &hasPassword); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("user not found")
+		}
+		return fmt.Errorf("load user login state: %w", err)
+	}
+	if active == 0 {
+		return fmt.Errorf("user not found")
+	}
+	if hasPassword != 0 {
+		return fmt.Errorf("login is already enabled")
+	}
+	if _, err := r.db.Exec(`UPDATE users SET password_hash = ?, updated_at = ? WHERE uid = ?`, passwordHash, formatTime(time.Now().UTC()), userUID); err != nil {
+		return fmt.Errorf("enable user login: %w", err)
+	}
+	return nil
+}
+
+func (r BookingRepository) SetUserAdmin(userUID string, isAdmin bool) error {
+	userUID = strings.TrimSpace(userUID)
+	if userUID == "" {
+		return fmt.Errorf("user is required")
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin global access update: %w", err)
+	}
+	defer tx.Rollback()
+
+	var currentAdmin, active, hasPassword int
+	if err := tx.QueryRow(`SELECT is_admin, is_active, password_hash <> '' FROM users WHERE uid = ?`, userUID).Scan(&currentAdmin, &active, &hasPassword); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("user not found")
+		}
+		return fmt.Errorf("load user global access: %w", err)
+	}
+	if active == 0 || hasPassword == 0 {
+		return fmt.Errorf("user not found")
+	}
+	if currentAdmin == boolInt(isAdmin) {
+		return nil
+	}
+	if currentAdmin == 1 && !isAdmin {
+		if err := protectLastGlobalAdministrator(tx); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE users SET is_admin = ?, updated_at = ? WHERE uid = ?`, boolInt(isAdmin), formatTime(time.Now().UTC()), userUID); err != nil {
+		return fmt.Errorf("update global access: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit global access update: %w", err)
+	}
+	return nil
+}
+
+func (r BookingRepository) DeactivateLoginUser(userUID string) error {
+	userUID = strings.TrimSpace(userUID)
+	if userUID == "" {
+		return fmt.Errorf("user is required")
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin user removal: %w", err)
+	}
+	defer tx.Rollback()
+
+	var userID int64
+	var isAdmin, active, hasPassword int
+	if err := tx.QueryRow(`SELECT id, is_admin, is_active, password_hash <> '' FROM users WHERE uid = ?`, userUID).Scan(&userID, &isAdmin, &active, &hasPassword); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("user not found")
+		}
+		return fmt.Errorf("load user for removal: %w", err)
+	}
+	if active == 0 {
+		return fmt.Errorf("user not found")
+	}
+	if strings.EqualFold(userUID, "system") {
+		return fmt.Errorf("system user cannot be removed")
+	}
+	var dependentRecords int
+	if err := tx.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM event_types WHERE host_user_id = ?
+			UNION ALL SELECT 1 FROM bookings WHERE host_user_id = ?
+			UNION ALL SELECT 1 FROM calendar_sources WHERE host_user_id = ?
+		)`, userID, userID, userID).Scan(&dependentRecords); err != nil {
+		return fmt.Errorf("check user-owned records: %w", err)
+	}
+	if dependentRecords != 0 {
+		return fmt.Errorf("cannot remove a user who owns events, bookings, or calendar sources")
+	}
+	if isAdmin == 1 {
+		if err := protectLastGlobalAdministrator(tx); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM page_members WHERE user_id = ?`, userID); err != nil {
+		return fmt.Errorf("remove user workspace access: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		return fmt.Errorf("remove user sessions: %w", err)
+	}
+	if _, err := tx.Exec(`UPDATE users SET is_active = 0, is_admin = 0, updated_at = ? WHERE id = ?`, formatTime(time.Now().UTC()), userID); err != nil {
+		return fmt.Errorf("deactivate user: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit user removal: %w", err)
+	}
+	return nil
+}
+
+func protectLastGlobalAdministrator(tx *sql.Tx) error {
+	var count int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1 AND password_hash <> ''`).Scan(&count); err != nil {
+		return fmt.Errorf("count global administrators: %w", err)
+	}
+	if count <= 1 {
+		return fmt.Errorf("cannot remove the last global administrator")
+	}
+	return nil
 }
 
 func (r BookingRepository) SavePage(slug, name string) error {
@@ -274,7 +428,7 @@ func (r BookingRepository) LoadSession(tokenHash string, now time.Time) (auth.Cu
 		SELECT users.id, users.uid, users.email, users.name, users.is_admin
 		FROM sessions
 		JOIN users ON users.id = sessions.user_id
-		WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+		WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.is_active = 1
 	`, tokenHash, formatTime(now.UTC())).Scan(&user.ID, &user.UID, &user.Email, &user.Name, &isAdmin)
 	if err != nil {
 		return auth.CurrentUser{}, fmt.Errorf("load session: %w", err)

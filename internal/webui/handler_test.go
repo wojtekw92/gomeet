@@ -27,6 +27,7 @@ func TestBuildWorkspaceListsEventCardsAndPreviewSlots(t *testing.T) {
 			PageSlug:      "sales",
 			EventSlug:     "intro-call",
 			CustomerName:  "Ada Lovelace",
+			CustomerEmail: "ada@example.com",
 			Start:         start,
 			End:           start.Add(30 * time.Minute),
 			Status:        booking.BookingStatusConfirmed,
@@ -50,7 +51,7 @@ func TestBuildWorkspaceListsEventCardsAndPreviewSlots(t *testing.T) {
 	if len(workspace.Preview.Events) != 1 || len(workspace.Preview.Events[0].Slots) != 2 {
 		t.Fatalf("preview = %#v, want two slots", workspace.Preview)
 	}
-	if len(workspace.Scheduled) != 1 || workspace.Scheduled[0].Customer != "Ada Lovelace" || workspace.Scheduled[0].Event != "Sales Intro" {
+	if len(workspace.Scheduled) != 1 || workspace.Scheduled[0].Customer != "Ada Lovelace" || workspace.Scheduled[0].CustomerEmail != "ada@example.com" || workspace.Scheduled[0].Event != "Sales Intro" {
 		t.Fatalf("scheduled = %#v", workspace.Scheduled)
 	}
 	if workspace.Scheduled[0].DetailURL != "/app/pages/sales/workspace/bookings/uid_1" {
@@ -59,7 +60,11 @@ func TestBuildWorkspaceListsEventCardsAndPreviewSlots(t *testing.T) {
 }
 
 func TestBuildWorkspaceScheduledWeekUsesMondayStartBoundaries(t *testing.T) {
-	weekStart := time.Date(2026, time.January, 12, 0, 0, 0, 0, time.UTC)
+	location, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatalf("LoadLocation returned error: %v", err)
+	}
+	weekStart := time.Date(2026, time.January, 12, 0, 0, 0, 0, location)
 	repo := &fakeRepository{
 		events: []booking.EventConfig{paidEventConfig()},
 		bookings: []booking.Booking{
@@ -96,7 +101,11 @@ func TestBuildWorkspaceScheduledWeekUsesMondayStartBoundaries(t *testing.T) {
 }
 
 func TestBuildWorkspaceScheduledMonthUsesFirstDayBoundaries(t *testing.T) {
-	monthStart := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	location, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatalf("LoadLocation returned error: %v", err)
+	}
+	monthStart := time.Date(2026, time.January, 1, 0, 0, 0, 0, location)
 	repo := &fakeRepository{
 		events: []booking.EventConfig{validEventConfig()},
 		bookings: []booking.Booking{
@@ -239,7 +248,7 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	if !strings.Contains(workspaceRecorder.Body.String(), "Sales Intro") || !strings.Contains(workspaceRecorder.Body.String(), "/ui/assets/style.css") {
 		t.Fatalf("workspace body missing expected content: %s", workspaceRecorder.Body.String())
 	}
-	for _, want := range []string{`/ui/assets/htmx.min.js`, `/ui/assets/alpine.min.js`, `hx-get="/app/pages/sales/workspace/preview"`, `hx-swap="innerHTML transition:true"`, `x-data="{ copied: false }"`, `x-text="copied ?`, `Workspace ready to share checklist`} {
+	for _, want := range []string{`/ui/assets/htmx.min.js`, `/ui/assets/alpine.min.js`, `hx-get="/app/pages/sales/workspace/preview"`, `hx-swap="innerHTML transition:true"`, `x-data="{ copied: false }"`, `x-text="copied ?`, `workspace-masthead`, `<h1>Sales</h1>`, `Workspace overview`, `href="#scheduled-meetings"`, `href="#event-links"`, `href="#availability-preview"`, `href="#calendar-sync"`, `Workspace ready to share checklist`} {
 		if !strings.Contains(workspaceRecorder.Body.String(), want) {
 			t.Fatalf("workspace missing interactive enhancement %q: %s", want, workspaceRecorder.Body.String())
 		}
@@ -259,6 +268,9 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 		t.Fatalf("workspace missing compact booking detail link: %s", workspaceRecorder.Body.String())
 	}
 	body := workspaceRecorder.Body.String()
+	if strings.Index(body, "Scheduled meetings") > strings.Index(body, "Public booking URL") || strings.Index(body, "Public booking URL") > strings.Index(body, "Workspace ready to share checklist") {
+		t.Fatalf("workspace operational content must appear before onboarding: %s", body)
+	}
 	if !strings.Contains(body, "Pending paid holds") || !strings.Contains(body, "Pending hold / payment: Waiting for host confirmation (hold expires") || !strings.Contains(body, "Reference submitted, waiting for host confirmation") || !strings.Contains(body, "Payment reference: transfer ABC-123") {
 		t.Fatalf("workspace missing pending payment hold state/reference: %s", body)
 	}
@@ -285,6 +297,71 @@ func TestHandlerServesWorkspaceAndPreviewPartial(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSwitcherShowsAllWorkspacesToGlobalAdmin(t *testing.T) {
+	repo := &fakeRepository{pages: []auth.ManagedPage{{Slug: "acme", Name: "Acme"}, {Slug: "default", Name: "Default"}, {Slug: "sales", Name: "Sales"}}}
+	handler := NewHandler(repo)
+	request := httptest.NewRequest(http.MethodGet, "/app/pages/acme/workspace?date=2026-06-29", nil)
+	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.CurrentUser{UID: "admin", IsAdmin: true}))
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
+	}
+	for _, want := range []string{`data-workspace-switcher`, `Acme`, `href="/app/pages/default/workspace"`, `href="/app/pages/sales/workspace"`, `aria-current="page"`} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("global workspace switcher missing %q: %s", want, response.Body.String())
+		}
+	}
+}
+
+func TestWorkspaceSwitcherOnlyShowsAssignedWorkspacesToMember(t *testing.T) {
+	repo := &fakeRepository{pages: []auth.ManagedPage{
+		{Slug: "acme", Name: "Acme", Members: []auth.PageMember{{UserUID: "alice", Role: "owner"}}},
+		{Slug: "sales", Name: "Sales", Members: []auth.PageMember{{UserUID: "alice", Role: "member"}}},
+		{Slug: "private", Name: "Private", Members: []auth.PageMember{{UserUID: "bob", Role: "owner"}}},
+	}}
+	handler := NewHandler(repo)
+	request := httptest.NewRequest(http.MethodGet, "/app/pages/acme/workspace?date=2026-06-29", nil)
+	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.CurrentUser{UID: "alice"}))
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
+	}
+	for _, want := range []string{`aria-current="page"`, `href="/app/pages/sales/workspace"`} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("member workspace switcher missing %q: %s", want, response.Body.String())
+		}
+	}
+	if strings.Contains(response.Body.String(), `href="/app/pages/private/workspace"`) {
+		t.Fatalf("member workspace switcher exposes unassigned workspace: %s", response.Body.String())
+	}
+}
+
+func TestWorkspaceSwitcherIsStaticWhenOnlyCurrentWorkspaceIsAvailable(t *testing.T) {
+	repo := &fakeRepository{pages: []auth.ManagedPage{{Slug: "acme", Name: "Acme"}}}
+	handler := NewHandler(repo)
+	request := httptest.NewRequest(http.MethodGet, "/app/pages/acme/workspace?date=2026-06-29", nil)
+	request = request.WithContext(auth.WithCurrentUser(request.Context(), auth.CurrentUser{UID: "admin", IsAdmin: true}))
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `class="workspace-switcher workspace-switcher-static"`) {
+		t.Fatalf("single workspace is not static: %s", response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), `<details class="workspace-switcher workspace-switcher-static"`) {
+		t.Fatalf("single workspace renders an unnecessary disclosure: %s", response.Body.String())
+	}
+}
+
 func TestHandlerServesEmptyWorkspaceOnboarding(t *testing.T) {
 	repo := &fakeRepository{}
 	handler := NewHandler(repo)
@@ -299,6 +376,24 @@ func TestHandlerServesEmptyWorkspaceOnboarding(t *testing.T) {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("empty workspace missing %q: %s", want, recorder.Body.String())
 		}
+	}
+}
+
+func TestParseEventFormAcceptsFractionalDayBookingWindow(t *testing.T) {
+	form := validEventForm()
+	form.Set("max_future_days", "0.0625")
+	request := httptest.NewRequest(http.MethodPost, "/app/pages/sales/workspace/events/intro-call", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := request.ParseForm(); err != nil {
+		t.Fatalf("ParseForm returned error: %v", err)
+	}
+
+	config, _, err := parseEventForm(request, "sales", "intro-call", booking.EventConfig{HostUserUID: "host", MaxFuture: 90 * time.Minute})
+	if err != nil {
+		t.Fatalf("parseEventForm returned error: %v", err)
+	}
+	if config.MaxFuture != 90*time.Minute {
+		t.Fatalf("MaxFuture = %v, want 90m", config.MaxFuture)
 	}
 }
 
@@ -361,7 +456,7 @@ func TestWorkspaceCalendarSyncUIRendersMultipleSavedSources(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Calendar sync", "manual in beta", "can go stale", "Sync all sources", "Sync source", `value="work"`, `value="personal"`, `value="https://calendar.example/work.ics"`, `value="https://calendar.example/personal.ics"`, "Enable calendar sync", "Enabled", "Disabled", "2026-06-16 09:30 - Imported 3 busy windows.", "Imported busy windows", "3"} {
+	for _, want := range []string{"Calendar sync", "sync automatically", "Sync now", `value="work"`, `value="personal"`, `value="https://calendar.example/work.ics"`, `value="https://calendar.example/personal.ics"`, "Enable calendar sync", "Enabled", "Disabled", "2026-06-16 09:30 - Imported 3 busy windows.", "Imported busy windows", "3"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("calendar UI missing %q: %s", want, recorder.Body.String())
 		}
@@ -398,7 +493,7 @@ func TestWorkspaceCalendarSyncUIWarnsForManualSyncAttention(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"has never synced", "will not include this calendar", "last manual sync failed", "Availability may be stale"} {
+	for _, want := range []string{"Waiting for the first automatic sync", "last sync failed", "Availability may be stale"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("calendar UI missing warning %q: %s", want, recorder.Body.String())
 		}
@@ -903,16 +998,18 @@ func TestWorkspaceCancelSendsHostNotification(t *testing.T) {
 		events:     []booking.EventConfig{validEventConfig()},
 		hostEmails: map[string]string{"host_a": "host@example.com"},
 		bookings: []booking.Booking{{
-			UID:           "uid_1",
-			PageSlug:      "sales",
-			HostUserUID:   "host_a",
-			EventSlug:     "intro-call",
-			CustomerName:  "Ada Lovelace",
-			CustomerEmail: "ada@example.com",
-			Status:        booking.BookingStatusConfirmed,
-			PaymentStatus: booking.PaymentStatusNone,
-			Start:         start,
-			End:           start.Add(30 * time.Minute),
+			UID:            "uid_1",
+			PageSlug:       "sales",
+			HostUserUID:    "host_a",
+			OrganizerEmail: "host@example.com",
+			Sequence:       2,
+			EventSlug:      "intro-call",
+			CustomerName:   "Ada Lovelace",
+			CustomerEmail:  "ada@example.com",
+			Status:         booking.BookingStatusConfirmed,
+			PaymentStatus:  booking.PaymentStatusNone,
+			Start:          start,
+			End:            start.Add(30 * time.Minute),
 		}},
 	}
 	sender := &recordingEmailSender{}
@@ -929,6 +1026,9 @@ func TestWorkspaceCancelSendsHostNotification(t *testing.T) {
 	}
 	if sender.messages[0].To[0] != "ada@example.com" || !strings.Contains(sender.messages[0].TextBody, "cancelled") {
 		t.Fatalf("customer cancellation = %#v", sender.messages[0])
+	}
+	if !strings.Contains(string(sender.messages[0].Attachments[0].Data), "SEQUENCE:3\r\n") {
+		t.Fatalf("customer cancellation iCal missing incremented sequence: %s", sender.messages[0].Attachments[0].Data)
 	}
 	if sender.messages[1].To[0] != "host@example.com" || !strings.Contains(sender.messages[1].TextBody, "Workspace booking: https://meet.example.com/app/pages/sales/workspace/bookings/uid_1") {
 		t.Fatalf("host cancellation = %#v", sender.messages[1])
@@ -1015,7 +1115,7 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 	if strings.Contains(body, `type="date"`) || strings.Contains(body, "Show slots") {
 		t.Fatalf("booking page still exposes date picker form: %s", body)
 	}
-	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team", "booking-facts", "Duration", "30 min", "Timezone", "Europe/Warsaw", "booking-guidance", "What happens next", "After you submit, you will see a confirmation page and receive the manage link by email.", "Your details are shared with the host only for scheduling and notifications.", "booking-support", `class="booking-contact"`, "Questions? Contact host@example.com.", "Use the manage link in your confirmation email to cancel or reschedule while the booking is active.", "Choose a time that works for you.", "Choose a date", "Choose a time", "slot-state-selected", "Selected", "Final step", "Your details", "We will send the booking update and manage link to your email.", "Choose another time", "Previous month", "Next month", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
+	for _, want := range []string{"booking-details-region", "booking-calendar-region", "booking-panel-region", "Hosted by Sales Team", "booking-facts", "Duration", "30 min", "Timezone", "Europe/Warsaw", "booking-guidance", "Booking and privacy details", "After you submit, you will see a confirmation page and receive the manage link by email.", "Your details are shared with the host only for scheduling and notifications.", "booking-support", `class="booking-contact"`, "Questions? Contact host@example.com.", "Use the manage link in your confirmation email to cancel or reschedule while the booking is active.", "Choose a time that works for you.", "Choose a date", "Choose a time", "Times shown in", "month-weekdays", "calendar-nav-suffix", "slot-state-selected", "Selected", "Final step", "Your details", "We will send the booking update and manage link to your email.", "Choose another time", `x-data="bookingFlow(false)"`, `hx-target="#booking-calendar"`, `hx-swap="innerHTML transition:true"`, `x-on:change="selectSlot($event)"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("booking page missing %q: %s", want, body)
 		}
@@ -1041,7 +1141,7 @@ func TestPublicBookingPageRendersThreeRegionLayoutWithoutDatePicker(t *testing.T
 			t.Fatalf("booking page missing fallback form field %q: %s", want, body)
 		}
 	}
-	if !strings.Contains(body, "Month") || !strings.Contains(body, "Week") || !strings.Contains(body, "month-grid") || !strings.Contains(body, "Choose a time") {
+	if !strings.Contains(body, "month-grid") || !strings.Contains(body, "Choose a time") {
 		t.Fatalf("booking page missing calendar: %s", body)
 	}
 }
@@ -1098,9 +1198,49 @@ func TestPublicBookingPageUsesDefaultSupportCopyWithoutHostEmail(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"What happens next", "After you submit, you will see a confirmation page and receive the manage link by email.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
+	for _, want := range []string{"Booking and privacy details", "After you submit, you will see a confirmation page and receive the manage link by email.", "Questions? Reply to your booking email or use the contact details the host shared with you."} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("booking page missing %q: %s", want, recorder.Body.String())
+		}
+	}
+}
+
+func TestPublicBookingPageSelectsFirstAvailableDateByDefault(t *testing.T) {
+	repo := &fakeRepository{events: []booking.EventConfig{validEventConfig()}}
+	recorder := httptest.NewRecorder()
+
+	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	location, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatalf("LoadLocation returned error: %v", err)
+	}
+	expected := time.Now().In(location).AddDate(0, 0, 1)
+	for expected.Weekday() != time.Monday {
+		expected = expected.AddDate(0, 0, 1)
+	}
+	want := `aria-label="` + expected.Format("Monday, January 2, 2006") + `" aria-current="date"`
+	if !strings.Contains(recorder.Body.String(), want) {
+		t.Fatalf("booking page did not select first available date %q: %s", want, recorder.Body.String())
+	}
+}
+
+func TestPublicBookingPagePrefillsInviteeDetailsFromQuery(t *testing.T) {
+	repo := &fakeRepository{events: []booking.EventConfig{validEventConfig()}}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?date=2026-06-29&name=Ada+Lovelace&email=ada%40example.com&phone=%2B48123456789&a1=Enterprise+tier", nil)
+
+	NewPublicBookingHandler(repo, nil).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	for _, want := range []string{`value="Ada Lovelace"`, `value="ada@example.com"`, `value="+48123456789"`, `>Enterprise tier</textarea>`} {
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Fatalf("booking page missing prefilled value %q: %s", want, recorder.Body.String())
 		}
 	}
 }
@@ -1126,7 +1266,7 @@ func TestBookingNoSlotPartialsSuggestNextStep(t *testing.T) {
 	if err := BookingSlotsPartial(SlotSelector{Date: "2026-06-29"}).Render(t.Context(), &dayBody); err != nil {
 		t.Fatalf("render day slots: %v", err)
 	}
-	for _, want := range []string{"No open slots on this date", "Try another date", "switch to Week view"} {
+	for _, want := range []string{"No open slots on this date", "Choose another available date"} {
 		if !strings.Contains(dayBody.String(), want) {
 			t.Fatalf("day slots missing %q: %s", want, dayBody.String())
 		}
@@ -1239,8 +1379,8 @@ func TestPublicBookingMonthStartsMonday(t *testing.T) {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
 	body := recorder.Body.String()
-	firstMonday := strings.Index(body, "<span>Mon</span> <strong>1</strong>")
-	firstSunday := strings.Index(body, "<span>Sun</span> <strong>7</strong>")
+	firstMonday := strings.Index(body, `aria-label="Monday, June 1, 2026"`)
+	firstSunday := strings.Index(body, `aria-label="Sunday, June 7, 2026"`)
 	if firstMonday < 0 || firstSunday < 0 || firstMonday > firstSunday {
 		t.Fatalf("month calendar is not Monday-first: %s", body)
 	}
@@ -1263,7 +1403,7 @@ func TestPublicBookingWeekStartsMondayAndUsesCompactSlots(t *testing.T) {
 	if firstMonday < 0 || firstSunday < 0 || firstMonday > firstSunday {
 		t.Fatalf("week calendar is not Monday-first: %s", body)
 	}
-	for _, want := range []string{"Previous week", "Next week", "compact-slot", "compact-slot-state", "Selected", "09:00"} {
+	for _, want := range []string{"calendar-nav-suffix", "compact-slot", "compact-slot-state", "Selected", "09:00"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("week calendar missing %q: %s", want, body)
 		}
@@ -1777,10 +1917,11 @@ func TestWorkspaceConfirmPaymentSendsCustomerAndHostNotifications(t *testing.T) 
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	repo := &fakeRepository{
 		events: []booking.EventConfig{{
-			PageSlug:    "sales",
-			Slug:        "intro-call",
-			Name:        "Intro Call",
-			HostUserUID: "host_uid",
+			PageSlug:       "sales",
+			Slug:           "intro-call",
+			Name:           "Intro Call",
+			HostUserUID:    "host_uid",
+			OrganizerEmail: "host@example.com",
 		}},
 		hostEmails: map[string]string{"host_uid": "host@example.com"},
 		bookings: []booking.Booking{{
@@ -1885,6 +2026,7 @@ func (r *fakeRepository) RescheduleBooking(uid, manageToken string, start, end t
 		if r.bookings[i].UID == uid && r.bookings[i].ManageToken == manageToken {
 			r.bookings[i].Start = start
 			r.bookings[i].End = end
+			r.bookings[i].Sequence++
 			return r.bookings[i], nil
 		}
 	}
@@ -1941,6 +2083,7 @@ func (r *fakeRepository) ForceCancelBooking(uid, actorUID, actorEmail string) er
 	for i := range r.bookings {
 		if r.bookings[i].UID == uid {
 			r.bookings[i].Status = booking.BookingStatusCancelled
+			r.bookings[i].Sequence++
 			return nil
 		}
 	}
@@ -2133,14 +2276,15 @@ func (errEventNotFound) Error() string { return "event config not found" }
 
 func validEventConfig() booking.EventConfig {
 	return booking.EventConfig{
-		PageSlug:     "sales",
-		HostUserUID:  "host_a",
-		Slug:         "intro-call",
-		Name:         "Sales Intro",
-		Timezone:     "Europe/Warsaw",
-		Duration:     30 * time.Minute,
-		SlotInterval: 30 * time.Minute,
-		Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
+		PageSlug:       "sales",
+		HostUserUID:    "host_a",
+		OrganizerEmail: "host@example.com",
+		Slug:           "intro-call",
+		Name:           "Sales Intro",
+		Timezone:       "Europe/Warsaw",
+		Duration:       30 * time.Minute,
+		SlotInterval:   30 * time.Minute,
+		Availability:   []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
 	}
 }
 

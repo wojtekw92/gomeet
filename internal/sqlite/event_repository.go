@@ -149,7 +149,7 @@ func (r BookingRepository) LoadEventConfigBySlug(slug string) (booking.EventConf
 
 func (r BookingRepository) ListEventConfigsByPageSlug(pageSlug string) ([]booking.EventConfig, error) {
 	rows, err := r.db.Query(
-		`SELECT event_types.id, pages.slug, users.uid, event_types.slug, event_types.name, event_types.description, event_types.location,
+		`SELECT event_types.id, pages.slug, users.uid, users.email, event_types.slug, event_types.name, event_types.description, event_types.location,
 			event_types.invitee_question, event_types.invitee_question_default, event_types.timezone,
 			event_types.duration_minutes, event_types.slot_interval_minutes,
 			event_types.buffer_before_minutes, event_types.buffer_after_minutes,
@@ -199,7 +199,7 @@ func (r BookingRepository) ListEventConfigsByPageSlug(pageSlug string) ([]bookin
 func (r BookingRepository) LoadEventConfigByPageSlug(pageSlug, eventSlug string) (booking.EventConfig, error) {
 	var id int64
 	row := r.db.QueryRow(
-		`SELECT event_types.id, pages.slug, users.uid, event_types.slug, event_types.name, event_types.description, event_types.location,
+		`SELECT event_types.id, pages.slug, users.uid, users.email, event_types.slug, event_types.name, event_types.description, event_types.location,
 			event_types.invitee_question, event_types.invitee_question_default, event_types.timezone,
 			event_types.duration_minutes, event_types.slot_interval_minutes,
 			event_types.buffer_before_minutes, event_types.buffer_after_minutes,
@@ -247,6 +247,7 @@ func scanEventConfigRow(scanner eventConfigScanner, id *int64) (booking.EventCon
 		id,
 		&config.PageSlug,
 		&config.HostUserUID,
+		&config.OrganizerEmail,
 		&config.Slug,
 		&config.Name,
 		&config.Description,

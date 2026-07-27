@@ -33,6 +33,7 @@ GOMEET_EMAIL_WORKER_DISABLED=false # set true to disable queued email retries
 GOMEET_EMAIL_WORKER_INTERVAL=30s
 GOMEET_EMAIL_WORKER_BATCH_SIZE=10
 GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m
+GOMEET_CALENDAR_SYNC_INTERVAL=15m # set 0s to disable automatic calendar sync
 ```
 
 `GOMEET_PUBLIC_URL` is optional for local development. Set it in production so booking manage/cancel links and guest decline links in emails are absolute URLs.
@@ -53,8 +54,10 @@ The email worker sends queued messages through SMTP with a bounded 30 second tim
 
 - For day-to-day beta operations, use `docs/OPERATOR_GUIDE.md` for the concise guide to first admin setup, event creation, sharing links, free and manual paid bookings, calendar sync, email/status checks, backups, and limitations.
 - See `docs/PRODUCTION.md` for practical operator notes, including systemd deployment, HTTPS reverse proxy setup, SQLite backup/restore, SMTP troubleshooting, and runbooks.
+- See `CONTEXT.md` for the current implementation boundaries, architecture, operational assumptions, and verification commands.
 - Set `GOMEET_PUBLIC_URL` to the public HTTPS origin, for example `https://meet.example.com`, so email links point at the real site.
 - Run GoMeet behind an HTTPS reverse proxy and set `GOMEET_SECURE_COOKIES=true`; do not expose plain HTTP directly to users.
+- Treat `GOMEET_PUBLIC_URL` as the single canonical origin for one instance. Redirect domain aliases at the proxy; per-workspace custom domains are not supported.
 - Configure all SMTP variables before relying on booking, cancellation, guest, or payment notifications.
 - Keep the pending paid booking expiry worker enabled unless you have an operational reason to disable it. `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL` defaults to `1m`; set it to `0s` to disable the background worker.
 - Back up the SQLite database together with its `-wal` and `-shm` files, or use SQLite's online backup flow while the app is running.
@@ -85,7 +88,7 @@ Release checklist:
 Known limitations:
 
 - Payments are manual by design for private beta. GoMeet can hold a slot, show payment instructions, collect a customer reference, and let an authenticated admin confirm payment, but it does not verify bank transfer, cash, invoice, BLIK, card, or other external settlement automatically.
-- Calendar sync is manual iCal import, not live OAuth calendar integration. It expands a bounded recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports enabled sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default), and shows last successful sync separately from last failed sync.
+- Calendar sync uses private iCal URLs rather than live OAuth calendar integration. Enabled sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL` (`15m` by default), with manual Sync now controls for immediate verification. It expands a bounded recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports worker health and sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default).
 - There is no Playwright/Selenium/Cypress suite; use the dependency-free Chrome smoke runner when Chrome is available, or the manual checklist in `docs/BROWSER_SMOKE.md`.
 
 Create the first admin either in the browser at `/setup` or from the CLI. Generate a unique strong password with a password manager, replace the placeholder, and do not use it literally:
@@ -107,7 +110,7 @@ Use `/admin/status` as the guided first-run checklist. The default workspace als
 - Configure SMTP, create a short test event, and make one test booking to confirm the invitee confirmation email arrives.
 - Open `/app/pages/default/workspace`, create the first event, and verify the public booking page opens with the right name, timezone, and instructions.
 - Copy the public booking URL from the event card, open it in a signed-out/private browser, and book one test slot as an invitee.
-- Add an iCal source in the workspace calendar sync panel if external busy time should block availability, then run `Sync source`.
+- Add and enable an iCal source in the workspace calendar sync panel if external busy time should block availability, then use `Sync now` to verify it immediately.
 - If any event is paid, book a paid test slot, submit a payment reference as the invitee, and confirm the manual payment from the booking detail page.
 - Return to `/admin/status`; the first-run checklist should show what is done and what still needs operator verification.
 
@@ -255,7 +258,7 @@ GET  /app/pages/{pageSlug}/workspace/events/{eventSlug}/edit
 POST /app/pages/{pageSlug}/workspace/events/{eventSlug}
 ```
 
-Scheduled meetings in the workspace can be viewed as upcoming, weekly, or monthly lists. They link to a booking detail page with customer notes, guests, relevant payment state for paid bookings, and cancel/confirm-payment actions. Admins can manage login users and page/workspace members at `/admin/users`. The workspace also includes an iCal sync panel for managing multiple named iCal sources, enabling/disabling them, and running manual syncs for one source or all enabled sources for the current host. Calendar sync imports VEVENT busy windows and expands the supported iCal recurrence subset within the sync range. In beta, calendar sync is manual only: run sync after setup and whenever external calendars change, because imported busy time can go stale until the next successful sync. The workspace panel shows last sync, last successful sync, last failed sync, and stale/failure warnings.
+Scheduled meetings in the workspace can be viewed as upcoming, weekly, or monthly lists. They link to a booking detail page with customer notes, guests, relevant payment state for paid bookings, and cancel/confirm-payment actions. Admins can manage login users and page/workspace members at `/admin/users`. The workspace also includes an iCal sync panel for managing multiple named iCal sources and enabling or disabling automatic sync. Enabled sources sync in the background and retain Sync now controls for immediate verification. Calendar sync imports VEVENT busy windows and expands the supported iCal recurrence subset within the sync range. The workspace panel shows last sync, last successful sync, last failed sync, and stale/failure warnings.
 
 ### iCal Recurrence Support
 

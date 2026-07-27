@@ -1,8 +1,10 @@
 package email
 
 import (
+	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -11,16 +13,18 @@ const (
 )
 
 type ICalEvent struct {
-	UID         string
-	Method      string
-	Status      string
-	Summary     string
-	Description string
-	Location    string
-	Start       time.Time
-	End         time.Time
-	CreatedAt   time.Time
-	Attendees   []string
+	UID            string
+	Method         string
+	Status         string
+	OrganizerEmail string
+	Sequence       int
+	Summary        string
+	Description    string
+	Location       string
+	Start          time.Time
+	End            time.Time
+	CreatedAt      time.Time
+	Attendees      []string
 }
 
 func NewICalEvent(data BookingEmailData, method string) ICalEvent {
@@ -30,16 +34,18 @@ func NewICalEvent(data BookingEmailData, method string) ICalEvent {
 	}
 
 	return ICalEvent{
-		UID:         data.BookingUID,
-		Method:      method,
-		Status:      status,
-		Summary:     data.EventName,
-		Description: "GoMeet booking for " + data.EventName,
-		Location:    data.Location,
-		Start:       data.Start,
-		End:         data.End,
-		CreatedAt:   time.Now().UTC(),
-		Attendees:   attendeeEmails(data),
+		UID:            data.BookingUID,
+		Method:         method,
+		Status:         status,
+		OrganizerEmail: data.OrganizerEmail,
+		Sequence:       data.Sequence,
+		Summary:        data.EventName,
+		Description:    "GoMeet booking for " + data.EventName,
+		Location:       data.Location,
+		Start:          data.Start,
+		End:            data.End,
+		CreatedAt:      data.DTStamp,
+		Attendees:      attendeeEmails(data),
 	}
 }
 
@@ -66,19 +72,23 @@ func RenderICal(event ICalEvent) string {
 		"BEGIN:VEVENT",
 		"UID:" + escapeICalText(event.UID),
 		"DTSTAMP:" + formatICalTime(createdAt),
+		fmt.Sprintf("SEQUENCE:%d", event.Sequence),
 		"DTSTART:" + formatICalTime(event.Start),
 		"DTEND:" + formatICalTime(event.End),
 		"SUMMARY:" + escapeICalText(event.Summary),
 		"DESCRIPTION:" + escapeICalText(event.Description),
 		"STATUS:" + status,
 	}
+	if organizer := cleanICalAddress(event.OrganizerEmail); organizer != "" {
+		lines = append(lines, "ORGANIZER:mailto:"+organizer)
+	}
 	if strings.TrimSpace(event.Location) != "" {
 		lines = append(lines, "LOCATION:"+escapeICalText(event.Location))
 	}
 	for _, attendee := range event.Attendees {
-		attendee = strings.TrimSpace(attendee)
+		attendee = cleanICalAddress(attendee)
 		if attendee != "" {
-			lines = append(lines, "ATTENDEE;CN="+escapeICalParam(attendee)+":mailto:"+attendee)
+			lines = append(lines, `ATTENDEE;CN="`+escapeICalParam(attendee)+`";CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:`+attendee)
 		}
 	}
 	lines = append(lines, "END:VEVENT", "END:VCALENDAR")
@@ -112,7 +122,11 @@ func escapeICalText(value string) string {
 }
 
 func escapeICalParam(value string) string {
-	return strings.ReplaceAll(value, `"`, `'`)
+	value = strings.ReplaceAll(value, "^", "^^")
+	value = strings.ReplaceAll(value, "\r\n", "^n")
+	value = strings.ReplaceAll(value, "\n", "^n")
+	value = strings.ReplaceAll(value, "\r", "^n")
+	return strings.ReplaceAll(value, `"`, "^'")
 }
 
 func foldICalLine(line string) string {
@@ -121,11 +135,23 @@ func foldICalLine(line string) string {
 	}
 
 	var b strings.Builder
-	for len(line) > 75 {
-		b.WriteString(line[:75])
+	limit := 75
+	for len(line) > limit {
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(line[cut]) {
+			cut--
+		}
+		b.WriteString(line[:cut])
 		b.WriteString("\r\n ")
-		line = line[75:]
+		line = line[cut:]
+		limit = 74
 	}
 	b.WriteString(line)
 	return b.String()
+}
+
+func cleanICalAddress(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.ReplaceAll(value, "\r", "")
+	return strings.ReplaceAll(value, "\n", "")
 }

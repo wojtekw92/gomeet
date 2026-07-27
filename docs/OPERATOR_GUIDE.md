@@ -81,15 +81,15 @@ Use the booking detail payment history to audit reference submissions and confir
 
 ## Sync Calendar
 
-Calendar sync is manual in beta.
+Enabled calendar sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL`, default `15m`.
 
 1. Open the workspace calendar sync panel.
 2. Add a named private iCal URL, for example `work`.
 3. Enable the source and save it.
-4. Click `Sync source` for one calendar or `Sync all sources` for all enabled calendars.
+4. Click `Sync now` to verify a new source immediately.
 5. Check source status, last sync, last successful sync, last failed sync, and imported busy windows.
 
-Run sync after setup and whenever external calendars change. Imported busy time can go stale until the next successful sync.
+The background worker syncs once during startup and then on the configured interval. Manual Sync now remains available for troubleshooting.
 
 ## Check Failed Emails And Status
 
@@ -134,7 +134,7 @@ GoMeet does not automatically delete beta personal data. Collect only what is ne
 ## Known Limitations
 
 - Payments are manual only; GoMeet does not verify settlement automatically.
-- Calendar sync is manual in beta and can become stale until the next successful sync.
+- Calendar sync uses periodic iCal polling rather than provider push notifications or OAuth webhooks.
 - Calendar sync supports a bounded iCal recurrence subset; unsupported RRULE parts fail sync with a clear error.
 - Email delivery is at-least-once, not exactly-once; retries can produce duplicates.
 - Booking manage, cancel, reschedule, and guest decline URLs are bearer-token links. Anyone with the link can use that action.

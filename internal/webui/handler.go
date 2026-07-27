@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -111,7 +112,9 @@ func handleWorkspaceCancelBooking(w http.ResponseWriter, r *http.Request, repo R
 		return
 	}
 	if notifier != nil {
-		sendWorkspaceCancellationNotifications(r.Context(), repo, notifier, saved, publicURL)
+		if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
+			sendWorkspaceCancellationNotifications(r.Context(), repo, notifier, cancelled, publicURL)
+		}
 	}
 
 	http.Redirect(w, r, "/app/pages/"+url.PathEscape(pageSlug)+"/workspace/bookings/"+url.PathEscape(uid), http.StatusSeeOther)
@@ -213,6 +216,7 @@ func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pa
 	if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
 		workspace.CanManageAdmin = user.IsAdmin
 	}
+	setWorkspaceNavigation(repo, &workspace, r.Context())
 	setWorkspacePublicURLs(&workspace, r, publicURL)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -318,6 +322,7 @@ func renderWorkspaceWithCalendarResult(w http.ResponseWriter, r *http.Request, r
 	if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
 		workspace.CanManageAdmin = user.IsAdmin
 	}
+	setWorkspaceNavigation(repo, &workspace, r.Context())
 	setWorkspacePublicURLs(&workspace, r, publicURL)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if result.Error != "" {
@@ -338,6 +343,78 @@ func setWorkspacePublicURLs(workspace *Workspace, r *http.Request, configuredURL
 	for i := range workspace.Events {
 		workspace.Events[i].PublicURL = baseURL + workspace.Events[i].BookingPath
 	}
+}
+
+func setWorkspaceNavigation(repo Repository, workspace *Workspace, ctx context.Context) {
+	workspace.WorkspaceName = humanizeSlug(workspace.PageSlug)
+	workspace.WorkspaceOptions = []WorkspaceOption{{
+		Slug:    workspace.PageSlug,
+		Name:    workspace.WorkspaceName,
+		URL:     "/app/pages/" + url.PathEscape(workspace.PageSlug) + "/workspace",
+		Current: true,
+	}}
+
+	lister, ok := repo.(pageLister)
+	if !ok {
+		return
+	}
+	pages, err := lister.ListPagesWithMembers()
+	if err != nil {
+		return
+	}
+	currentUser, hasCurrentUser := auth.CurrentUserFromContext(ctx)
+	options := make([]WorkspaceOption, 0, len(pages))
+	for _, page := range pages {
+		if page.Slug != workspace.PageSlug && !workspacePageVisible(page, currentUser, hasCurrentUser) {
+			continue
+		}
+		name := fallbackString(strings.TrimSpace(page.Name), humanizeSlug(page.Slug))
+		current := page.Slug == workspace.PageSlug
+		if current {
+			workspace.WorkspaceName = name
+		}
+		options = append(options, WorkspaceOption{
+			Slug:    page.Slug,
+			Name:    name,
+			URL:     "/app/pages/" + url.PathEscape(page.Slug) + "/workspace",
+			Current: current,
+		})
+	}
+	if !workspaceOptionExists(options, workspace.PageSlug) {
+		options = append(options, workspace.WorkspaceOptions[0])
+	}
+	sort.SliceStable(options, func(i, j int) bool {
+		return strings.ToLower(options[i].Name) < strings.ToLower(options[j].Name)
+	})
+	workspace.WorkspaceOptions = options
+}
+
+func workspacePageVisible(page auth.ManagedPage, user auth.CurrentUser, hasCurrentUser bool) bool {
+	if !hasCurrentUser {
+		return false
+	}
+	if user.IsAdmin {
+		return true
+	}
+	return managedPageHasUser(page, user.UID)
+}
+
+func managedPageHasUser(page auth.ManagedPage, userUID string) bool {
+	for _, member := range page.Members {
+		if member.UserUID == userUID {
+			return true
+		}
+	}
+	return false
+}
+
+func workspaceOptionExists(options []WorkspaceOption, pageSlug string) bool {
+	for _, option := range options {
+		if option.Slug == pageSlug {
+			return true
+		}
+	}
+	return false
 }
 
 func handleNewEventForm(w http.ResponseWriter, r *http.Request, pageSlug string) {
@@ -483,15 +560,41 @@ func handleBookingPage(w http.ResponseWriter, r *http.Request, repo PublicReposi
 		writePublicError(w, err)
 		return
 	}
-	date, err := bookingDate(r, time.Now().UTC().AddDate(0, 0, 1), config.Timezone)
+	now := time.Now().UTC()
+	date, err := bookingDate(r, now.AddDate(0, 0, 1), config.Timezone)
 	if err != nil {
 		http.Error(w, "invalid date", http.StatusBadRequest)
 		return
 	}
-	page, err := BuildBookingPage(repo, pageSlug, eventSlug, date, strings.TrimSpace(r.URL.Query().Get("view")), time.Now().UTC())
+	page, err := BuildBookingPage(repo, pageSlug, eventSlug, date, strings.TrimSpace(r.URL.Query().Get("view")), now)
 	if err != nil {
 		writePublicError(w, err)
 		return
+	}
+	if r.URL.Query().Get("date") == "" && len(page.SlotSelector.Slots) == 0 {
+		loc, locationErr := time.LoadLocation(config.Timezone)
+		if locationErr == nil {
+			for _, day := range page.Calendar.Month.Days {
+				if !day.Available {
+					continue
+				}
+				availableDate, parseErr := time.ParseInLocation("2006-01-02", day.Date, loc)
+				if parseErr == nil && !availableDate.Before(date) {
+					page, err = BuildBookingPage(repo, pageSlug, eventSlug, availableDate, "month", now)
+					if err != nil {
+						writePublicError(w, err)
+						return
+					}
+					break
+				}
+			}
+		}
+	}
+	page.Calendar.CustomerName = strings.TrimSpace(r.URL.Query().Get("name"))
+	page.Calendar.CustomerEmail = strings.TrimSpace(r.URL.Query().Get("email"))
+	page.Calendar.CustomerPhone = strings.TrimSpace(r.URL.Query().Get("phone"))
+	if answer := strings.TrimSpace(r.URL.Query().Get("a1")); answer != "" {
+		page.Calendar.CustomerNotes = answer
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -518,7 +621,7 @@ func handleBookingCalendar(w http.ResponseWriter, r *http.Request, repo PublicRe
 	}
 	calendar, err := BuildBookingCalendar(repo, config, date, view, time.Now().UTC())
 	if err != nil {
-		calendar = BookingCalendar{View: view, Day: SlotSelector{Date: date.Format("2006-01-02"), Error: err.Error()}}
+		calendar = BookingCalendar{View: view, Day: SlotSelector{Date: date.Format("2006-01-02"), DateLabel: date.Format("Mon, 2 Jan"), Timezone: config.Timezone, Error: err.Error()}}
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -545,7 +648,7 @@ func handleBookingSlots(w http.ResponseWriter, r *http.Request, repo PublicRepos
 	}
 	selector, err := BuildSlotSelector(repo, config, date, time.Now().UTC())
 	if err != nil {
-		selector = SlotSelector{Date: date.Format("2006-01-02"), Error: err.Error()}
+		selector = SlotSelector{Date: date.Format("2006-01-02"), DateLabel: date.Format("Mon, 2 Jan"), Timezone: config.Timezone, Error: err.Error()}
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -595,6 +698,7 @@ func handleBookingForm(w http.ResponseWriter, r *http.Request, repo PublicReposi
 		},
 		PageSlug:          config.PageSlug,
 		HostUserUID:       config.HostUserUID,
+		OrganizerEmail:    config.OrganizerEmail,
 		EventSlug:         config.Slug,
 		Paid:              config.Paid,
 		PaymentTTL:        config.PaymentTTL,
@@ -775,6 +879,7 @@ func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing bookin
 		BufferAfterMinutes:  strings.TrimSpace(r.FormValue("buffer_after_minutes")),
 		MinNoticeMinutes:    strings.TrimSpace(r.FormValue("min_notice_minutes")),
 		MaxFutureMinutes:    strings.TrimSpace(r.FormValue("max_future_minutes")),
+		MaxFutureDays:       strings.TrimSpace(r.FormValue("max_future_days")),
 		Paid:                r.FormValue("paid") != "",
 		PriceCents:          strings.TrimSpace(r.FormValue("price_cents")),
 		Currency:            strings.TrimSpace(r.FormValue("currency")),
@@ -793,10 +898,22 @@ func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing bookin
 	if form.HostUserUID == "" {
 		form.HostUserUID = "system"
 	}
+	if form.MaxFutureDays != "" {
+		days, err := strconv.ParseFloat(form.MaxFutureDays, 64)
+		if err != nil || days < 0 || math.IsNaN(days) || math.IsInf(days, 0) {
+			return booking.EventConfig{}, form, fmt.Errorf("booking window days must be zero or greater")
+		}
+		form.MaxFutureMinutes = strconv.Itoa(int(math.Round(days * 24 * 60)))
+	}
 
 	weekdays := r.Form["availability_weekday"]
 	starts := r.Form["availability_start"]
 	ends := r.Form["availability_end"]
+	enabledWeekdays := make(map[string]bool)
+	enabledWeekdaysProvided := r.FormValue("availability_enabled_present") != ""
+	for _, weekday := range r.Form["availability_enabled"] {
+		enabledWeekdays[strings.TrimSpace(weekday)] = true
+	}
 	availability := make([]booking.AvailabilityRule, 0, len(weekdays))
 	for i := range weekdays {
 		row := AvailabilityFormRow{Weekday: strings.TrimSpace(weekdays[i])}
@@ -805,6 +922,10 @@ func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing bookin
 		}
 		if i < len(ends) {
 			row.End = strings.TrimSpace(ends[i])
+		}
+		if enabledWeekdaysProvided && !enabledWeekdays[row.Weekday] {
+			row.Start = ""
+			row.End = ""
 		}
 		form.Availability = append(form.Availability, row)
 		if row.Start == "" && row.End == "" {
@@ -944,6 +1065,8 @@ func workspaceCalendarSources(repo Repository, hostUserUID, sourceName string, a
 }
 
 func syncWorkspaceCalendarSource(ctx context.Context, repo Repository, client workspaceCalendarClient, source calendar.Source) (int, error) {
+	unlock := calendar.LockSourceSync(source.UID)
+	defer unlock()
 	data, fetchErr := client.FetchCalendar(ctx, source)
 	if fetchErr != nil {
 		return saveCalendarSyncError(repo, source, friendlyCalendarError(fetchErr))
@@ -963,7 +1086,6 @@ func syncWorkspaceCalendarSource(ctx context.Context, repo Repository, client wo
 func saveCalendarSyncError(repo Repository, source calendar.Source, message string) (int, error) {
 	source.LastSyncAt = time.Now().UTC()
 	source.LastSyncResult = message
-	source.ImportedBusy = 0
 	_ = repo.SaveCalendarSyncResult(source)
 	return 0, fmt.Errorf("%s", message)
 }

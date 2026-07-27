@@ -36,6 +36,7 @@ try {
   await setupAdminInBrowser(page);
   await createAndEditWorkspaceEvent(page);
   await smokePublicBooking(page);
+  await captureWorkspaceViews(page);
   await createPaidWorkspaceEvent(page);
   await smokePaidBookingPaymentFlow(page);
   await smokeAdminUsersPage(page);
@@ -50,6 +51,32 @@ try {
   console.error(err);
 } finally {
   await shutdown(exitCode);
+}
+
+async function captureWorkspaceViews(page) {
+  const outputDir = process.env.GOMEET_BROWSER_SCREENSHOT_DIR;
+  if (!outputDir) {
+    return;
+  }
+  await fs.mkdir(outputDir, { recursive: true });
+  await page.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  for (const view of ["upcoming", "week", "month"]) {
+    await page.navigate(`${baseURL}/app/pages/default/workspace?meetings=${view}`);
+    await page.waitForExpr(`document.querySelector(".scheduled-panel")`, `${view} workspace view`);
+    const screenshot = await page.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+    await fs.writeFile(path.join(outputDir, `workspace-${view}.png`), Buffer.from(screenshot.data, "base64"));
+  }
+  await page.navigate(`${baseURL}/app/pages/default/workspace/events/browser-smoke/edit`);
+  await page.waitForExpr(`document.querySelector("form.event-config-form")`, "event editor");
+  const editor = await page.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+  await fs.writeFile(path.join(outputDir, "event-editor.png"), Buffer.from(editor.data, "base64"));
+
+  await page.call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await page.navigate(`${baseURL}/app/pages/default/workspace?meetings=upcoming`);
+  await page.waitForExpr(`document.querySelector(".workspace-masthead")`, "mobile workspace masthead");
+  const mobileWorkspace = await page.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+  await fs.writeFile(path.join(outputDir, "workspace-mobile.png"), Buffer.from(mobileWorkspace.data, "base64"));
+  await page.call("Emulation.clearDeviceMetricsOverride");
 }
 
 function captureBrowserErrors(page) {
@@ -267,6 +294,43 @@ async function createAndEditWorkspaceEvent(page) {
 
   await page.navigate(`${baseURL}/app/pages/default/workspace/events/browser-smoke/edit`);
   await page.waitForExpr(`document.querySelector("h1")?.textContent.includes("Edit event")`, "edit event page");
+  await page.eval(`document.querySelector("[data-availability-day='Monday'] [data-add-availability]").click()`);
+  await page.waitForExpr(`document.querySelectorAll("[data-availability-day='Monday'] .availability-row").length === 2`, "availability range added");
+  await page.eval(`document.querySelector("[data-availability-day='Monday'] .availability-row:last-child [data-remove-availability]").click()`);
+  await page.waitForExpr(`document.querySelectorAll("[data-availability-day='Monday'] .availability-row").length === 1`, "availability range removed");
+  await page.eval(`
+    (() => {
+      const toggle = document.querySelector("[data-availability-day='Saturday'] [data-availability-toggle]");
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    })()
+  `);
+  await page.waitForExpr(`document.querySelector("[data-availability-day='Saturday']").classList.contains("is-enabled")`, "availability day enabled");
+  await page.eval(`
+    (() => {
+      const toggle = document.querySelector("[data-availability-day='Saturday'] [data-availability-toggle]");
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    })()
+  `);
+  await page.waitForExpr(`!document.querySelector("[data-availability-day='Saturday']").classList.contains("is-active")`, "availability day disabled");
+  await page.eval(`
+    (() => {
+      const canvas = document.querySelector("[data-calendar-day='Saturday']");
+      const rect = canvas.getBoundingClientRect();
+      const startY = rect.top + 10 * 48;
+      const endY = rect.top + 11 * 48;
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientY: startY, pointerId: 1, pointerType: "mouse" }));
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientY: endY, pointerId: 1, pointerType: "mouse" }));
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientY: endY, pointerId: 1, pointerType: "mouse" }));
+    })()
+  `);
+  await page.waitForExpr(`document.querySelector("[data-availability-day='Saturday'] input[name='availability_start']")?.value === "10:00"`, "calendar drag created exact range");
+  await page.waitForExpr(`document.querySelector("[data-calendar-day='Saturday'] [data-calendar-block]")`, "calendar drag created visual block");
+  await page.eval(`document.querySelector("[data-calendar-day='Saturday'] [data-calendar-block]").click()`);
+  await page.waitForExpr(`!document.querySelector("[data-availability-inspector]").hidden`, "calendar block inspector opened");
+  await page.eval(`document.querySelector("[data-inspector-delete]").click()`);
+  await page.waitForExpr(`!document.querySelector("[data-availability-day='Saturday']").classList.contains("is-active")`, "calendar block deleted");
   await page.eval(setValueExpr("textarea[name=description]", "Edited automated browser smoke event"));
   await page.eval(setValueExpr("input[name=buffer_before_minutes]", "0"));
   await page.eval(setValueExpr("input[name=buffer_after_minutes]", "0"));
@@ -300,6 +364,7 @@ async function smokePublicBooking(page) {
   await page.waitForExpr(`document.querySelector(".week-grid[aria-label='Available week']")`, "week view");
   await clickLinkText(page, "Next week");
   await clickLinkText(page, "Previous week");
+  await clickLinkText(page, "Month");
 
   await page.eval(setValueExpr("input[name=customer_name]", "Ada Browser"));
   await page.eval(setValueExpr("input[name=customer_email]", "ada-browser@example.com"));
@@ -307,9 +372,10 @@ async function smokePublicBooking(page) {
   await page.eval(setValueExpr("textarea[name=customer_notes]", "Keep this browser smoke note"));
   await page.eval(`document.querySelector("[data-add-guest]").click()`);
   await page.eval(setValueExpr("input[name=guest_email]", "guest-browser@example.com"));
-  await clickLinkText(page, "Month");
+  await clickLinkText(page, "Next month");
   await page.waitForExpr(`document.querySelector("input[name=customer_name]")?.value === "Ada Browser"`, "customer name preserved after calendar swap");
   await page.waitForExpr(`document.querySelector("input[name=guest_email]")?.value === "guest-browser@example.com"`, "guest email preserved after calendar swap");
+  await clickLinkText(page, "Previous month");
 
   await page.navigate(`${baseURL}/pages/default/events/browser-smoke?view=week&date=${dateText}`);
   await page.waitForExpr(`document.querySelector(".week-grid[aria-label='Available week']")`, "booking week before submit");
@@ -401,10 +467,107 @@ async function smokePaidBookingPaymentFlow(page) {
 }
 
 async function smokeAdminUsersPage(page) {
+  const managedEmail = "managed-browser@example.com";
   await page.navigate(`${baseURL}/admin/users`);
   await page.waitForExpr(`document.querySelector("h1")?.textContent.includes("Users & workspaces")`, "admin users page");
-  await page.waitForExpr(`document.body.textContent.includes("Create login user")`, "admin users create user form");
-  await page.waitForExpr(`document.body.textContent.includes("Membership")`, "admin users membership form");
+  await page.waitForExpr(`document.querySelector(".admin-summary")`, "admin users summary");
+  await page.waitForExpr(`document.querySelector(".admin-person-list")`, "admin users directory");
+  await page.waitForExpr(`document.querySelector(".admin-workspace-card")`, "admin workspace access card");
+  await assert(page, `!document.body.textContent.includes("system@gomeet.local")`, "internal system user is hidden");
+  await assert(page, `document.body.textContent.includes("Global administrator")`, "global access is explicit");
+  await assert(page, `document.body.textContent.includes("Role labels do not change permissions yet")`, "workspace role limitation is explicit");
+
+  await page.eval(`document.querySelector(".admin-create-panel > summary").click()`);
+  await page.eval(setValueExpr(`.admin-create-panel input[name=name]`, "Managed Browser"));
+  await page.eval(setValueExpr(`.admin-create-panel input[name=email]`, managedEmail));
+  await page.eval(setValueExpr(`.admin-create-panel input[name=password]`, "change-me"));
+  await clickButtonText(page, "Create login user");
+  await page.waitForExpr(`document.body.textContent.includes(${JSON.stringify(managedEmail)})`, "managed user created");
+
+  await page.eval(`
+    (() => {
+      const row = Array.from(document.querySelectorAll(".admin-person-row")).find((item) => item.textContent.includes(${JSON.stringify(managedEmail)}));
+      row.querySelector('form input[name="action"][value="set_global_access"]').form.querySelector("button").click();
+    })()
+  `);
+  await page.waitForExpr(`Array.from(document.querySelectorAll(".admin-person-row")).some((row) => row.textContent.includes(${JSON.stringify(managedEmail)}) && row.textContent.includes("Global administrator"))`, "managed user granted global access");
+
+  await page.eval(`
+    (() => {
+      const form = document.querySelector(".admin-workspace-card .admin-add-member-form");
+      const select = form.querySelector('select[name="user_uid"]');
+      select.value = ${JSON.stringify(managedEmail)};
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      form.querySelector("button").click();
+    })()
+  `);
+  await page.waitForExpr(`Array.from(document.querySelectorAll(".admin-member-row")).some((row) => row.textContent.includes(${JSON.stringify(managedEmail)}))`, "global admin assigned to workspace");
+
+  await page.eval(`
+    (() => {
+      const row = Array.from(document.querySelectorAll(".admin-person-row")).find((item) => item.textContent.includes(${JSON.stringify(managedEmail)}));
+      row.querySelector('form input[name="action"][value="set_global_access"]').form.querySelector("button").click();
+    })()
+  `);
+  await page.waitForExpr(`Array.from(document.querySelectorAll(".admin-person-row")).some((row) => row.textContent.includes(${JSON.stringify(managedEmail)}) && row.textContent.includes("Grant global access"))`, "managed user global access removed");
+
+  await page.eval(`
+    (() => {
+      window.confirm = () => true;
+      const row = Array.from(document.querySelectorAll(".admin-member-row")).find((item) => item.textContent.includes(${JSON.stringify(managedEmail)}));
+      row.querySelector('form[data-confirm-message] button').click();
+    })()
+  `);
+  await page.waitForExpr(`!Array.from(document.querySelectorAll(".admin-member-row")).some((row) => row.textContent.includes(${JSON.stringify(managedEmail)}))`, "managed user workspace access removed");
+
+  await page.eval(`
+    (() => {
+      window.confirm = () => true;
+      const row = Array.from(document.querySelectorAll(".admin-person-row")).find((item) => item.textContent.includes(${JSON.stringify(managedEmail)}));
+      row.querySelector('form input[name="action"][value="remove_user"]').form.querySelector("button").click();
+    })()
+  `);
+  await page.waitForExpr(`!document.body.textContent.includes(${JSON.stringify(managedEmail)})`, "managed user removed");
+
+  await page.eval(`document.querySelector(".admin-new-workspace > summary").click()`);
+  await page.eval(setValueExpr(`.admin-new-workspace input[name=page_name]`, "Browser Team"));
+  await page.eval(setValueExpr(`.admin-new-workspace input[name=page_slug]`, "browser-team"));
+  await clickButtonText(page, "Create workspace");
+  await page.waitForExpr(`document.body.textContent.includes("Browser Team")`, "second workspace created");
+
+  await page.navigate(`${baseURL}/app/pages/default/workspace`);
+  await page.waitForExpr(`document.querySelector("[data-workspace-switcher]")`, "workspace switcher");
+  await page.eval(`document.querySelector("[data-workspace-switcher] > summary").click()`);
+  await page.eval(`document.querySelector('.workspace-switcher-menu a[href="/app/pages/browser-team/workspace"]').click()`);
+  await page.waitForExpr(`location.pathname === "/app/pages/browser-team/workspace"`, "workspace switched");
+  await assert(page, `document.querySelector("[data-workspace-switcher] > summary").textContent.includes("Browser Team")`, "selected workspace shown in switcher");
+
+  await page.eval(`document.querySelector(".workspace-admin-menu > summary").click()`);
+  await page.eval(`document.querySelector('.workspace-admin-menu a[href^="/admin/users"]').click()`);
+  await page.waitForExpr(`document.querySelector("[data-admin-users-page]")`, "workspace-aware users page");
+  await assert(page, `document.querySelector('.admin-nav a[href="/app/pages/browser-team/workspace"]')`, "admin navigation preserves workspace");
+  await clickLinkText(page, "Workspaces");
+  await page.waitForExpr(`location.pathname === "/app/pages/browser-team/workspace"`, "admin returned to selected workspace");
+
+  await page.navigate(`${baseURL}/admin/users?workspace=default`);
+  await page.waitForExpr(`document.querySelector("[data-admin-users-page]")`, "admin users page restored for screenshots");
+
+  const outputDir = process.env.GOMEET_BROWSER_SCREENSHOT_DIR;
+  if (outputDir) {
+    await fs.mkdir(outputDir, { recursive: true });
+    await page.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await page.navigate(`${baseURL}/admin/users`);
+    await page.waitForExpr(`document.querySelector(".admin-workspace-card")`, "desktop admin workspace card");
+    const desktop = await page.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+    await fs.writeFile(path.join(outputDir, "admin-users.png"), Buffer.from(desktop.data, "base64"));
+
+    await page.call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.navigate(`${baseURL}/admin/users`);
+    await page.waitForExpr(`document.querySelector(".admin-workspace-card")`, "mobile admin workspace card");
+    const mobile = await page.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+    await fs.writeFile(path.join(outputDir, "admin-users-mobile.png"), Buffer.from(mobile.data, "base64"));
+    await page.call("Emulation.clearDeviceMetricsOverride");
+  }
 }
 
 async function selectFirstSlot(page) {

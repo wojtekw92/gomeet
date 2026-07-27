@@ -208,7 +208,7 @@ func TestRouterServesProtectedWorkspaceAndAssets(t *testing.T) {
 	if workspaceRecorder.Code != http.StatusOK {
 		t.Fatalf("workspace status = %d, body %s", workspaceRecorder.Code, workspaceRecorder.Body.String())
 	}
-	if !strings.Contains(workspaceRecorder.Body.String(), "GoMeet workspace") {
+	if !strings.Contains(workspaceRecorder.Body.String(), "data-workspace-switcher") || !strings.Contains(workspaceRecorder.Body.String(), "<h1>Sales</h1>") {
 		t.Fatalf("workspace body = %s", workspaceRecorder.Body.String())
 	}
 

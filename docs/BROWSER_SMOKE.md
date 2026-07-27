@@ -56,14 +56,20 @@ Start a local server with representative data, then open the public booking page
 ## Workspace htmx And Alpine
 
 - Sign in and open a workspace page, for example `/app/pages/acme/workspace`.
+- Confirm the warm workspace masthead shows the workspace name as the `h1`, readiness as a secondary badge, one primary `Create event` action, an `Admin` disclosure for global controls, and section links for meetings, events, availability, and calendar sync.
+- If multiple workspaces are accessible, open `[data-workspace-switcher]`, switch workspaces, and confirm the selected workspace remains the return target after opening `Users & workspaces` or `System status`. With one workspace, confirm the workspace identity is static instead of an empty disclosure.
 - Confirm the workspace page contains `.events[aria-label="Event links"]`, `.preview-panel[aria-label="Availability preview"]`, `.scheduled-panel[aria-label="Scheduled meetings"]`, and `.calendar-sync-panel[aria-label="Calendar sync"]`.
 - Open `/app/pages/<page>/workspace/events/new`; confirm `form.event-config-form` exists, fill name/description, and submit.
 - Confirm the browser returns to `/app/pages/<page>/workspace` and the new event card includes the event name, public booking URL field, `Open booking page`, and `Edit`.
-- Open `/app/pages/<page>/workspace/events/<event>/edit`; confirm the `h1` is `Edit event`, change a value, submit, and confirm the workspace card shows the edited value.
+- Open `/app/pages/<page>/workspace/events/<event>/edit`; confirm the three-step editor and interactive weekly availability calendar render, change a value, submit, and confirm the workspace card shows the edited value.
 - Confirm htmx workspace preview/navigation updates target regions without a full-page reload by changing the preview date and checking `#availability-preview` changes while the page shell remains in place.
 - Use an Alpine-enhanced control such as copy feedback or paid-event field toggles; confirm the control state updates and the underlying form values remain correct.
+- In Calendar sync, confirm the copy explains automatic background sync, enabled sources expose `Sync now`, and source diagnostics show last successful and failed synchronization separately.
 
 ## Admin Users Page
 
 - Sign in as an admin and open `/admin/users`.
-- Confirm the page shows `Users & workspaces`, `Create login user`, `Create or rename workspace`, `Membership`, and copy explaining workspace roles are beta access labels that do not enforce different permissions yet.
+- Confirm the page shows the People directory, explicit `Global administrator` state, workspace access tags, and the internal system identity is not visible.
+- Create a login user, grant and remove global access, assign and remove workspace access, and remove the user. Confirm self-removal and self-demotion are unavailable.
+- Confirm an existing workspace identity without credentials appears as `Login unavailable` and exposes `Enable login`.
+- Confirm each workspace card contains its own rename, assigned-user labels, add-access control, and access-removal confirmation.

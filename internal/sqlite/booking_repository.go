@@ -84,6 +84,9 @@ func (r BookingRepository) SaveBooking(b booking.Booking) error {
 	if b.CreatedAt.IsZero() {
 		return fmt.Errorf("booking created_at is required")
 	}
+	if b.Sequence < 0 {
+		return fmt.Errorf("booking sequence must not be negative")
+	}
 	for _, guest := range b.Guests {
 		if strings.TrimSpace(guest.UID) == "" {
 			return fmt.Errorf("booking guest uid is required")
@@ -133,6 +136,12 @@ func (r BookingRepository) SaveBooking(b booking.Booking) error {
 	if err != nil {
 		return err
 	}
+	organizerEmail := strings.TrimSpace(b.OrganizerEmail)
+	if organizerEmail == "" {
+		if err := tx.QueryRow(`SELECT email FROM users WHERE id = ?`, hostUserID).Scan(&organizerEmail); err != nil {
+			return fmt.Errorf("load booking organizer email: %w", err)
+		}
+	}
 	if err := ensurePageMember(tx, pageID, hostUserID); err != nil {
 		return err
 	}
@@ -159,13 +168,15 @@ func (r BookingRepository) SaveBooking(b booking.Booking) error {
 
 	result, err := tx.Exec(
 		`INSERT INTO bookings (
-			uid, manage_token, page_id, host_user_id, status, payment_status, payment_provider_id, payment_reference, paid_at, expires_at,
+			uid, manage_token, page_id, host_user_id, organizer_email, ical_sequence, status, payment_status, payment_provider_id, payment_reference, paid_at, expires_at,
 			confirmed_at, confirmed_by, event_slug, customer_name, customer_email, customer_phone, customer_notes, created_at, start_at, end_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		b.UID,
 		b.ManageToken,
 		pageID,
 		hostUserID,
+		organizerEmail,
+		b.Sequence,
 		b.Status,
 		b.PaymentStatus,
 		strings.TrimSpace(b.PaymentProviderID),
@@ -228,7 +239,7 @@ func (r BookingRepository) CancelBooking(uid, manageToken string) error {
 
 	result, err := tx.Exec(
 		`UPDATE bookings
-		SET status = ?
+		SET status = ?, ical_sequence = ical_sequence + 1
 		WHERE uid = ? AND manage_token = ? AND status IN (?, ?)`,
 		booking.BookingStatusCancelled,
 		uid,
@@ -336,7 +347,7 @@ func (r BookingRepository) RescheduleBooking(uid, manageToken string, start, end
 	}
 
 	result, err := conn.ExecContext(ctx,
-		`UPDATE bookings SET start_at = ?, end_at = ? WHERE id = ?`,
+		`UPDATE bookings SET start_at = ?, end_at = ?, ical_sequence = ical_sequence + 1 WHERE id = ?`,
 		startText,
 		endText,
 		bookingID,
@@ -358,7 +369,7 @@ func (r BookingRepository) RescheduleBooking(uid, manageToken string, start, end
 	committed = true
 
 	loaded, err := scanBookingRow(conn.QueryRowContext(ctx,
-		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.status, bookings.event_slug,
+		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.organizer_email, bookings.ical_sequence, bookings.status, bookings.event_slug,
 			bookings.payment_status, bookings.payment_provider_id, bookings.payment_reference, bookings.paid_at, bookings.expires_at,
 			bookings.confirmed_at, bookings.confirmed_by, bookings.customer_name, bookings.customer_email, bookings.customer_phone, bookings.customer_notes, bookings.created_at,
 			bookings.start_at, bookings.end_at
@@ -394,10 +405,12 @@ func (r BookingRepository) ForceCancelBooking(uid, actorUID, actorEmail string) 
 
 	result, err := tx.Exec(
 		`UPDATE bookings
-		SET status = ?
-		WHERE uid = ?`,
+		SET status = ?, ical_sequence = ical_sequence + 1
+		WHERE uid = ? AND status IN (?, ?)`,
 		booking.BookingStatusCancelled,
 		uid,
+		booking.BookingStatusPending,
+		booking.BookingStatusConfirmed,
 	)
 	if err != nil {
 		return fmt.Errorf("force cancel booking: %w", err)
@@ -473,7 +486,7 @@ func (r BookingRepository) LoadBookingByUIDAndManageToken(uid, manageToken strin
 	}
 
 	loaded, err := scanBookingRow(r.db.QueryRow(
-		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.status, bookings.event_slug,
+		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.organizer_email, bookings.ical_sequence, bookings.status, bookings.event_slug,
 			bookings.payment_status, bookings.payment_provider_id, bookings.payment_reference, bookings.paid_at, bookings.expires_at,
 			bookings.confirmed_at, bookings.confirmed_by, bookings.customer_name, bookings.customer_email, bookings.customer_phone, bookings.customer_notes, bookings.created_at,
 			bookings.start_at, bookings.end_at
@@ -506,7 +519,7 @@ func (r BookingRepository) LoadBookingByUID(uid string) (booking.Booking, error)
 	}
 
 	loaded, err := scanBookingRow(r.db.QueryRow(
-		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.status, bookings.event_slug,
+		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.organizer_email, bookings.ical_sequence, bookings.status, bookings.event_slug,
 			bookings.payment_status, bookings.payment_provider_id, bookings.payment_reference, bookings.paid_at, bookings.expires_at,
 			bookings.confirmed_at, bookings.confirmed_by, bookings.customer_name, bookings.customer_email, bookings.customer_phone, bookings.customer_notes, bookings.created_at,
 			bookings.start_at, bookings.end_at
@@ -544,7 +557,7 @@ func (r BookingRepository) listBookings(pageSlug string, start, end time.Time) (
 	}
 
 	rows, err := r.db.Query(
-		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.status, bookings.event_slug,
+		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.organizer_email, bookings.ical_sequence, bookings.status, bookings.event_slug,
 			bookings.payment_status, bookings.payment_provider_id, bookings.payment_reference, bookings.paid_at, bookings.expires_at,
 			bookings.confirmed_at, bookings.confirmed_by, bookings.customer_name, bookings.customer_email, bookings.customer_phone, bookings.customer_notes, bookings.created_at,
 			bookings.start_at, bookings.end_at
@@ -602,6 +615,8 @@ func scanBookingRow(scanner bookingScanner) (booking.Booking, error) {
 		&b.ManageToken,
 		&b.PageSlug,
 		&b.HostUserUID,
+		&b.OrganizerEmail,
+		&b.Sequence,
 		&b.Status,
 		&b.EventSlug,
 		&b.PaymentStatus,

@@ -133,12 +133,13 @@ func NewBookingHandlerWithPublicURL(repo bookingRepository, publicURL string) ht
 				Slots:   slotRequest,
 				StartAt: startAt,
 			},
-			CustomerName:  request.CustomerName,
-			CustomerEmail: request.CustomerEmail,
-			CustomerPhone: request.CustomerPhone,
-			CustomerNotes: request.CustomerNotes,
-			GuestEmails:   request.GuestEmails,
-			Repository:    repo,
+			OrganizerEmail: organizerEmailForHost(repo, "system"),
+			CustomerName:   request.CustomerName,
+			CustomerEmail:  request.CustomerEmail,
+			CustomerPhone:  request.CustomerPhone,
+			CustomerNotes:  request.CustomerNotes,
+			GuestEmails:    request.GuestEmails,
+			Repository:     repo,
 		})
 		if err != nil {
 			status := bookingErrorStatus(err)
@@ -299,7 +300,7 @@ func NewCancelBookingHandlerWithPublicURL(repo bookingRepository, notifier *emai
 			return
 		}
 
-		loaded, loadErr := repo.LoadBookingByUIDAndManageToken(uid, token)
+		_, loadErr := repo.LoadBookingByUIDAndManageToken(uid, token)
 		if err := repo.CancelBooking(uid, token); err != nil {
 			if strings.Contains(err.Error(), "booking not found") {
 				writeJSONError(w, http.StatusNotFound, "not_found", err.Error())
@@ -310,7 +311,9 @@ func NewCancelBookingHandlerWithPublicURL(repo bookingRepository, notifier *emai
 			return
 		}
 		if notifier != nil && loadErr == nil {
-			sendCancellationNotification(r, repo, notifier, loaded, publicURL)
+			if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
+				sendCancellationNotification(r, repo, notifier, cancelled, publicURL)
+			}
 		}
 		if isFormPost(r) {
 			location := "/bookings/" + url.PathEscape(uid) + "/cancel?token=" + url.QueryEscape(token) + "&cancelled=1"
@@ -447,8 +450,7 @@ func handlePublicReschedule(w http.ResponseWriter, r *http.Request, repo booking
 			return
 		}
 		if notifier != nil {
-			sendConfirmationNotification(r, repo, notifier, rescheduled, publicURL)
-			sendHostRescheduleNotification(r, repo, notifier, rescheduled, publicURL)
+			sendRescheduleNotification(r, repo, notifier, rescheduled, publicURL)
 		}
 		location := "/bookings/" + url.PathEscape(uid) + "/reschedule?token=" + url.QueryEscape(token) + "&rescheduled=1"
 		http.Redirect(w, r, location, http.StatusSeeOther)
@@ -720,11 +722,12 @@ func sendHostPaymentReferenceNotification(r *http.Request, repo cancellationNoti
 	sendHostNotification(r, repo, notifier, config, b, publicURL, notifier.SendHostPaymentReference)
 }
 
-func sendHostRescheduleNotification(r *http.Request, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
+func sendRescheduleNotification(r *http.Request, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
 	config, err := repo.LoadEventConfigByPageSlug(b.PageSlug, b.EventSlug)
 	if err != nil {
 		return
 	}
+	notifier.SendBookingConfirmation(r.Context(), config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
 	sendHostNotification(r, repo, notifier, config, b, publicURL, notifier.SendHostBookingRescheduled)
 }
 
@@ -738,6 +741,18 @@ func sendHostNotification(r *http.Request, repo any, notifier *email.Notifier, c
 		return
 	}
 	send(r.Context(), config, b, hostEmail, links.WorkspaceBookingURL(publicURL, b.PageSlug, b.UID))
+}
+
+func organizerEmailForHost(repo any, hostUserUID string) string {
+	hostRepo, ok := repo.(hostEmailRepository)
+	if !ok {
+		return ""
+	}
+	hostEmail, err := hostRepo.LoadUserEmailByUID(hostUserUID)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(hostEmail)
 }
 
 func bookingErrorStatus(err error) int {

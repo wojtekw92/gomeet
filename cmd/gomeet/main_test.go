@@ -100,6 +100,7 @@ func TestConfigFromEnvUsesDefaults(t *testing.T) {
 	t.Setenv("GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL", "")
 	t.Setenv("GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT", "")
 	t.Setenv("GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD", "")
+	t.Setenv("GOMEET_CALENDAR_SYNC_INTERVAL", "")
 	t.Setenv("GOMEET_SECURE_COOKIES", "")
 	clearSMTPEnv(t)
 
@@ -135,6 +136,9 @@ func TestConfigFromEnvUsesDefaults(t *testing.T) {
 	if config.CalendarFreshnessThreshold != 24*time.Hour {
 		t.Fatalf("CalendarFreshnessThreshold = %v, want 24h", config.CalendarFreshnessThreshold)
 	}
+	if config.CalendarSyncInterval != app.DefaultCalendarSyncInterval {
+		t.Fatalf("CalendarSyncInterval = %v, want %v", config.CalendarSyncInterval, app.DefaultCalendarSyncInterval)
+	}
 }
 
 func TestConfigFromEnvUsesOverrides(t *testing.T) {
@@ -147,6 +151,7 @@ func TestConfigFromEnvUsesOverrides(t *testing.T) {
 	t.Setenv("GOMEET_EMAIL_WORKER_BATCH_SIZE", "25")
 	t.Setenv("GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT", "2m")
 	t.Setenv("GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD", "6h")
+	t.Setenv("GOMEET_CALENDAR_SYNC_INTERVAL", "10m")
 	t.Setenv("GOMEET_SECURE_COOKIES", "true")
 	clearSMTPEnv(t)
 
@@ -178,6 +183,9 @@ func TestConfigFromEnvUsesOverrides(t *testing.T) {
 	}
 	if config.CalendarFreshnessThreshold != 6*time.Hour {
 		t.Fatalf("CalendarFreshnessThreshold = %v, want 6h", config.CalendarFreshnessThreshold)
+	}
+	if config.CalendarSyncInterval != 10*time.Minute {
+		t.Fatalf("CalendarSyncInterval = %v, want 10m", config.CalendarSyncInterval)
 	}
 }
 

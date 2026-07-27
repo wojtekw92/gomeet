@@ -31,7 +31,7 @@ func TestBookingHandlerCreatesValidatedBooking(t *testing.T) {
 			{"weekday": "Monday", "start": "09:00", "end": "10:00"}
 		]
 	}`)
-	repo := &recordingBookingRepository{}
+	repo := &recordingBookingRepository{hostEmails: map[string]string{"system": "system@example.com"}}
 	req := httptest.NewRequest(http.MethodPost, "/bookings", body)
 	recorder := httptest.NewRecorder()
 
@@ -53,6 +53,9 @@ func TestBookingHandlerCreatesValidatedBooking(t *testing.T) {
 	}
 	if len(repo.saved) != 1 {
 		t.Fatalf("saved %d bookings, want 1", len(repo.saved))
+	}
+	if repo.saved[0].OrganizerEmail != "system@example.com" {
+		t.Fatalf("organizer email = %q, want system@example.com", repo.saved[0].OrganizerEmail)
 	}
 }
 
@@ -481,23 +484,26 @@ func TestPublicPaymentReferenceSubmitSendsHostNotification(t *testing.T) {
 func TestCancelBookingHandlerSendsHostCancellationNotification(t *testing.T) {
 	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call"},
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", OrganizerEmail: "host@example.com", Slug: "intro-call", Name: "Intro Call"},
 		hostEmails:  map[string]string{"host_a": "host@example.com"},
 		listed: []booking.Booking{{
-			UID:           "uid_1",
-			ManageToken:   "manage_token",
-			PageSlug:      "sales",
-			HostUserUID:   "host_a",
-			EventSlug:     "intro-call",
-			Status:        booking.BookingStatusConfirmed,
-			PaymentStatus: booking.PaymentStatusNone,
-			CustomerName:  "Ada Lovelace",
-			CustomerEmail: "ada@example.com",
-			Start:         start,
-			End:           start.Add(30 * time.Minute),
+			UID:            "uid_1",
+			ManageToken:    "manage_token",
+			PageSlug:       "sales",
+			HostUserUID:    "host_a",
+			OrganizerEmail: "host@example.com",
+			Sequence:       4,
+			EventSlug:      "intro-call",
+			Status:         booking.BookingStatusConfirmed,
+			PaymentStatus:  booking.PaymentStatusNone,
+			CustomerName:   "Ada Lovelace",
+			CustomerEmail:  "ada@example.com",
+			Start:          start,
+			End:            start.Add(30 * time.Minute),
 		}},
 	}
-	notifier := email.NewNotifier(email.NoopSender{}, repo)
+	sender := &messageRecordingSender{}
+	notifier := email.NewNotifier(sender, repo)
 	recorder := httptest.NewRecorder()
 
 	NewCancelBookingHandlerWithNotifier(repo, &notifier).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/bookings/uid_1/cancel?token=manage_token", nil))
@@ -507,6 +513,10 @@ func TestCancelBookingHandlerSendsHostCancellationNotification(t *testing.T) {
 	}
 	assertEmailDelivery(t, repo.emailSent, email.DeliveryBookingCancellation, "ada@example.com")
 	assertEmailDelivery(t, repo.emailSent, email.DeliveryHostBookingCancelled, "host@example.com")
+	ical := string(sender.messages[0].Attachments[0].Data)
+	if !strings.Contains(ical, "SEQUENCE:5\r\n") {
+		t.Fatalf("cancellation iCal missing incremented sequence: %s", ical)
+	}
 }
 
 func TestPublicPaymentReferenceSubmitBlockedAfterExpiryAndCancel(t *testing.T) {
@@ -671,20 +681,22 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 func TestPublicRescheduleSendsHostNotification(t *testing.T) {
 	oldStart := time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC)
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Location: "Room 4 or https://meet.example.com/intro", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", OrganizerEmail: "host@example.com", Slug: "intro-call", Name: "Intro Call", Location: "Room 4 or https://meet.example.com/intro", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
 		hostEmails:  map[string]string{"host_a": "host@example.com"},
 		listed: []booking.Booking{{
-			UID:           "uid_1",
-			ManageToken:   "manage_token",
-			PageSlug:      "sales",
-			HostUserUID:   "host_a",
-			EventSlug:     "intro-call",
-			CustomerName:  "Ada Lovelace",
-			CustomerEmail: "ada@example.com",
-			Status:        booking.BookingStatusConfirmed,
-			PaymentStatus: booking.PaymentStatusNone,
-			Start:         oldStart,
-			End:           oldStart.Add(30 * time.Minute),
+			UID:            "uid_1",
+			ManageToken:    "manage_token",
+			PageSlug:       "sales",
+			HostUserUID:    "host_a",
+			OrganizerEmail: "host@example.com",
+			EventSlug:      "intro-call",
+			CustomerName:   "Ada Lovelace",
+			CustomerEmail:  "ada@example.com",
+			Status:         booking.BookingStatusConfirmed,
+			PaymentStatus:  booking.PaymentStatusNone,
+			Guests:         []booking.BookingGuest{{UID: "guest_1", Email: "grace@example.com", Status: booking.BookingGuestStatusInvited, DeclineToken: "decline_1"}},
+			Start:          oldStart,
+			End:            oldStart.Add(30 * time.Minute),
 		}},
 	}
 	sender := &messageRecordingSender{}
@@ -701,14 +713,24 @@ func TestPublicRescheduleSendsHostNotification(t *testing.T) {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
 	assertEmailDelivery(t, repo.emailSent, email.DeliveryBookingConfirmation, "ada@example.com")
+	assertEmailDelivery(t, repo.emailSent, email.DeliveryBookingConfirmation, "grace@example.com")
 	assertEmailDelivery(t, repo.emailSent, email.DeliveryHostBookingRescheduled, "host@example.com")
-	if len(sender.messages) < 2 {
-		t.Fatalf("messages = %#v, want customer and host reschedule notifications", sender.messages)
+	for _, delivery := range repo.emailSent {
+		if delivery.kind == email.DeliveryHostPaymentConfirmed {
+			t.Fatalf("reschedule sent spurious host payment-confirmed delivery: %#v", repo.emailSent)
+		}
+	}
+	if len(sender.messages) != 3 {
+		t.Fatalf("messages = %#v, want customer, guest, and host reschedule notifications", sender.messages)
 	}
 	if !strings.Contains(sender.messages[0].TextBody, "Location: Room 4 or https://meet.example.com/intro") || len(sender.messages[0].Attachments) != 1 || !strings.Contains(string(sender.messages[0].Attachments[0].Data), "LOCATION:Room 4 or https://meet.example.com/intro") {
 		t.Fatalf("customer reschedule email missing location: %#v", sender.messages[0])
 	}
-	hostMessage := sender.messages[len(sender.messages)-1]
+	guestICal := string(sender.messages[1].Attachments[0].Data)
+	if !strings.Contains(guestICal, "METHOD:REQUEST\r\n") || !strings.Contains(guestICal, "SEQUENCE:1\r\n") {
+		t.Fatalf("guest reschedule iCal missing REQUEST/sequence: %s", guestICal)
+	}
+	hostMessage := sender.messages[2]
 	if hostMessage.Subject != "Booking rescheduled: Intro Call" || !strings.Contains(hostMessage.TextBody, "Location: Room 4 or https://meet.example.com/intro") {
 		t.Fatalf("host reschedule email missing location: %#v", hostMessage)
 	}
@@ -1060,9 +1082,10 @@ func TestManualPaymentConfirmRouteAllowsAdminSession(t *testing.T) {
 func TestManualPaymentConfirmHandlerSendsConfirmationEmail(t *testing.T) {
 	repo := &recordingBookingRepository{
 		eventConfig: booking.EventConfig{
-			PageSlug: "sales",
-			Slug:     "intro-call",
-			Name:     "Intro Call",
+			PageSlug:       "sales",
+			Slug:           "intro-call",
+			Name:           "Intro Call",
+			OrganizerEmail: "host@example.com",
 		},
 		confirmed: booking.Booking{
 			UID:               "uid_1",
@@ -1100,10 +1123,11 @@ func TestManualPaymentConfirmHandlerSendsConfirmationEmail(t *testing.T) {
 func TestManualPaymentConfirmHandlerSendsHostPaymentConfirmedEmail(t *testing.T) {
 	repo := &recordingBookingRepository{
 		eventConfig: booking.EventConfig{
-			PageSlug:    "sales",
-			Slug:        "intro-call",
-			Name:        "Intro Call",
-			HostUserUID: "host_uid",
+			PageSlug:       "sales",
+			Slug:           "intro-call",
+			Name:           "Intro Call",
+			HostUserUID:    "host_uid",
+			OrganizerEmail: "host@example.com",
 		},
 		hostEmails: map[string]string{"host_uid": "host@example.com"},
 		confirmed: booking.Booking{
@@ -1140,7 +1164,7 @@ func TestManualPaymentConfirmHandlerSendsHostPaymentConfirmedEmail(t *testing.T)
 
 func TestManualPaymentConfirmHandlerUsesPublicURL(t *testing.T) {
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", Slug: "intro-call", Name: "Intro Call"},
+		eventConfig: booking.EventConfig{PageSlug: "sales", Slug: "intro-call", Name: "Intro Call", OrganizerEmail: "host@example.com"},
 		confirmed: booking.Booking{
 			UID:           "uid_1",
 			ManageToken:   "manage_token",
@@ -1282,6 +1306,12 @@ func (repo *recordingBookingRepository) CancelBooking(uid, manageToken string) e
 
 	repo.cancelUID = uid
 	repo.cancelToken = manageToken
+	for i := range repo.listed {
+		if repo.listed[i].UID == uid && repo.listed[i].ManageToken == manageToken {
+			repo.listed[i].Status = booking.BookingStatusCancelled
+			repo.listed[i].Sequence++
+		}
+	}
 	return nil
 }
 
@@ -1295,6 +1325,7 @@ func (repo *recordingBookingRepository) RescheduleBooking(uid, manageToken strin
 		if repo.saved[i].UID == uid && repo.saved[i].ManageToken == manageToken {
 			repo.saved[i].Start = start
 			repo.saved[i].End = end
+			repo.saved[i].Sequence++
 			return repo.saved[i], nil
 		}
 	}
@@ -1302,6 +1333,7 @@ func (repo *recordingBookingRepository) RescheduleBooking(uid, manageToken strin
 		if repo.listed[i].UID == uid && repo.listed[i].ManageToken == manageToken {
 			repo.listed[i].Start = start
 			repo.listed[i].End = end
+			repo.listed[i].Sequence++
 			return repo.listed[i], nil
 		}
 	}
@@ -1390,6 +1422,12 @@ func (repo *recordingBookingRepository) ForceCancelBooking(uid, actorUID, actorE
 	repo.forceUID = uid
 	repo.forceBy = actorUID
 	repo.forceByEmail = actorEmail
+	for i := range repo.listed {
+		if repo.listed[i].UID == uid {
+			repo.listed[i].Status = booking.BookingStatusCancelled
+			repo.listed[i].Sequence++
+		}
+	}
 	return nil
 }
 

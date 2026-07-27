@@ -98,7 +98,7 @@ func (r BookingRepository) ConfirmPaidBooking(providerID string, paidAt time.Tim
 	}
 
 	confirmed, err := scanBookingRow(tx.QueryRow(
-		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.status, bookings.event_slug,
+		`SELECT bookings.uid, bookings.manage_token, pages.slug, users.uid, bookings.organizer_email, bookings.ical_sequence, bookings.status, bookings.event_slug,
 			bookings.payment_status, bookings.payment_provider_id, bookings.payment_reference, bookings.paid_at, bookings.expires_at,
 			bookings.confirmed_at, bookings.confirmed_by, bookings.customer_name, bookings.customer_email, bookings.customer_phone, bookings.customer_notes, bookings.created_at,
 			bookings.start_at, bookings.end_at
