@@ -9,7 +9,11 @@ import (
 	"time"
 )
 
-const maxRecurrenceExpansions = 10000
+const (
+	maxRecurrenceExpansions = 10000
+	maxICalEvents           = 5000
+	maxICalBusyWindows      = 20000
+)
 
 func ParseICal(req ParseRequest) (ParseResult, error) {
 	if !req.Until.After(req.From) {
@@ -39,7 +43,7 @@ func ParseICal(req ParseRequest) (ParseResult, error) {
 			return ParseResult{}, fmt.Errorf("event %q end must be after start", event.value("UID"))
 		}
 
-		windows, err := event.busyWindows(req, start, end)
+		windows, err := event.busyWindows(req, start, end, maxICalBusyWindows-len(busy))
 		if err != nil {
 			return ParseResult{}, err
 		}
@@ -66,6 +70,7 @@ func readEvents(data []byte) ([]icalEvent, error) {
 	}
 
 	events := make([]icalEvent, 0)
+	eventCount := 0
 	var current *icalEvent
 	for _, line := range lines {
 		upper := strings.ToUpper(strings.TrimSpace(line))
@@ -73,6 +78,10 @@ func readEvents(data []byte) ([]icalEvent, error) {
 		case "BEGIN:VEVENT":
 			if current != nil {
 				return nil, fmt.Errorf("nested VEVENT is not supported")
+			}
+			eventCount++
+			if eventCount > maxICalEvents {
+				return nil, fmt.Errorf("iCal VEVENT limit of %d exceeded", maxICalEvents)
 			}
 			current = &icalEvent{props: map[string][]icalProperty{}}
 		case "END:VEVENT":
@@ -199,7 +208,7 @@ func (e icalEvent) endTime(start time.Time) (time.Time, error) {
 	return start.Add(duration), nil
 }
 
-func (e icalEvent) busyWindows(req ParseRequest, start, end time.Time) ([]BusyWindow, error) {
+func (e icalEvent) busyWindows(req ParseRequest, start, end time.Time, maxWindows int) ([]BusyWindow, error) {
 	rruleText := strings.TrimSpace(e.value("RRULE"))
 	duration := end.Sub(start)
 	excluded, err := e.excludedStarts()
@@ -236,6 +245,9 @@ func (e icalEvent) busyWindows(req ParseRequest, start, end time.Time) ([]BusyWi
 		seen[occurrence] = true
 		occurrenceEnd := occurrence.Add(duration)
 		if overlaps(occurrence, occurrenceEnd, req.From, req.Until) {
+			if len(busy) >= maxWindows {
+				return nil, fmt.Errorf("event %q exceeded aggregate busy window limit of %d", e.value("UID"), maxICalBusyWindows)
+			}
 			busy = append(busy, e.busyWindow(req.Source, occurrence, occurrenceEnd))
 		}
 	}

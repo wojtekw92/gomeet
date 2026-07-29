@@ -1,7 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -11,6 +15,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 )
+
+const maxRequestBodyBytes = 64 << 10
 
 type routerRepository interface {
 	publicRoutesRepository
@@ -41,6 +47,7 @@ type RouterConfig struct {
 	PublicURL                        string
 	SecureCookies                    bool
 	SMTPConfigured                   bool
+	HTTPSetupEnabled                 bool
 	Version                          string
 	EmailWorkerDisabled              bool
 	EmailWorkerInterval              time.Duration
@@ -52,19 +59,22 @@ type RouterConfig struct {
 	CalendarSyncInterval             time.Duration
 	CalendarSyncLastRun              func() time.Time
 	CalendarFreshnessThreshold       time.Duration
+	TrustedProxyCIDRs                []netip.Prefix
 }
 
 func NewRouter(repo routerRepository, _ ...string) http.Handler {
-	return NewRouterWithEmailConfig(repo, nil, RouterConfig{})
+	return NewRouterWithEmailConfig(repo, nil, RouterConfig{HTTPSetupEnabled: true})
 }
 
 func NewRouterWithEmail(repo routerRepository, notifier *email.Notifier, _ ...string) http.Handler {
-	return NewRouterWithEmailConfig(repo, notifier, RouterConfig{})
+	return NewRouterWithEmailConfig(repo, notifier, RouterConfig{HTTPSetupEnabled: true})
 }
 
 func NewRouterWithEmailConfig(repo routerRepository, notifier *email.Notifier, config RouterConfig) http.Handler {
 	router := chi.NewRouter()
-	limiter := newFixedWindowRateLimiter()
+	router.Use(securityHeaders)
+	router.Use(limitRequestBody)
+	limiter := newFixedWindowRateLimiter(config.TrustedProxyCIDRs)
 	manualProvider := payment.NewManualProvider()
 	requireConfiguredSameOrigin := func(next http.Handler) http.Handler {
 		return requireSameOriginWithPublicURL(next, config.PublicURL)
@@ -78,6 +88,16 @@ func NewRouterWithEmailConfig(repo routerRepository, notifier *email.Notifier, c
 	mountWorkspaceRoutes(router, limiter, repo, notifier, requireConfiguredSameOrigin, config)
 
 	return router
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "strict-origin")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func mountRootRoute(router chi.Router, repo authRepository) {
@@ -157,7 +177,7 @@ func repositoryReady(repo any) bool {
 		return false
 	}
 	current, expected, err := stateRepo.MigrationState()
-	return err == nil && expected > 0 && current >= expected
+	return err == nil && expected > 0 && current == expected
 }
 
 func mountPublicRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo publicRoutesRepository, manualProvider checkoutProvider, notifier *email.Notifier, config RouterConfig) {
@@ -166,12 +186,46 @@ func mountPublicRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo 
 	guestDeclineHandler := NewGuestDeclineHandler(repo)
 
 	router.Handle("/bookings/*", withRateLimit(limiter, "cancel", 20, time.Minute, bookingPathHandler(publicBookingHandler, cancelHandler, guestDeclineHandler)))
-	router.Handle("/pages/*", withRateLimit(limiter, "page-events", 120, time.Minute, pagePathHandler(publicBookingHandler, NewPageEventHandlerWithPublicURL(repo, manualProvider, notifier, config.PublicURL))))
-	router.Handle("/events/*", withRateLimit(limiter, "events", 120, time.Minute, NewEventHandlerWithPublicURL(repo, manualProvider, notifier, config.PublicURL)))
+	router.Handle("/pages/*", withPublicRateLimit(limiter, "page-events", 120, time.Minute, pagePathHandler(publicBookingHandler, NewPageEventHandlerWithPublicURL(repo, manualProvider, notifier, config.PublicURL))))
+	router.Handle("/events/*", withPublicRateLimit(limiter, "events", 120, time.Minute, NewEventHandlerWithPublicURL(repo, manualProvider, notifier, config.PublicURL)))
+}
+
+func limitRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !stateChangingMethod(r.Method) || r.Body == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.ContentLength > maxRequestBodyBytes {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body is too large")
+			return
+		}
+
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+		_ = r.Body.Close()
+		if err != nil {
+			var maxBytesError *http.MaxBytesError
+			if errors.As(err, &maxBytesError) {
+				writeJSONError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body is too large")
+				return
+			}
+			writeJSONError(w, http.StatusBadRequest, "invalid_request", "could not read request body")
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
+		next.ServeHTTP(w, r)
+	})
+}
+
+func stateChangingMethod(method string) bool {
+	return method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete
 }
 
 func mountAuthRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo authRepository, requireConfiguredSameOrigin func(http.Handler) http.Handler, config RouterConfig) {
-	router.Handle("/setup", withRateLimit(limiter, "setup", 20, time.Minute, requireConfiguredSameOrigin(newSetupHandler(repo, config.SecureCookies))))
+	if config.HTTPSetupEnabled {
+		router.Handle("/setup", withRateLimit(limiter, "setup", 20, time.Minute, requireConfiguredSameOrigin(newSetupHandler(repo, config.SecureCookies))))
+	}
 	router.Handle("/login", withRateLimit(limiter, "login", 20, time.Minute, requireConfiguredSameOrigin(newLoginHandler(repo, config.SecureCookies))))
 	router.Handle("/logout", requireConfiguredSameOrigin(newLogoutHandler(repo, config.SecureCookies)))
 }

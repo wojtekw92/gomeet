@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gomeet/internal/email"
+	"gomeet/internal/webui"
 )
 
 func TestAdminStatusSMTPVerifiedRequiresConfigAndSentDelivery(t *testing.T) {
@@ -60,6 +61,16 @@ func TestAdminStatusUsesConfiguredEmailStaleTimeout(t *testing.T) {
 	after := time.Now().UTC().Add(-42 * time.Minute)
 	if repo.cutoff.Before(before) || repo.cutoff.After(after) {
 		t.Fatalf("cutoff = %v, want between %v and %v", repo.cutoff, before, after)
+	}
+}
+
+func TestAdminReadinessSummaryDoesNotClaimProductionReadiness(t *testing.T) {
+	title, copy := adminReadinessSummary([]webui.OnboardingChecklistItem{{Done: true}})
+	if title != "Application setup ready" {
+		t.Fatalf("title = %q, want application setup readiness", title)
+	}
+	if copy != "In-app checks are complete. Production still requires verified HTTPS, edge protection, backup and restore, monitoring, and rollback evidence." {
+		t.Fatalf("copy = %q, want production evidence reminder", copy)
 	}
 }
 

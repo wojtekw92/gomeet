@@ -606,7 +606,7 @@ func TestPublicManageMissingAndInvalidTokenShowsFriendlyNonLeakyPage(t *testing.
 }
 
 func TestPublicRescheduleFormFlow(t *testing.T) {
-	oldStart := time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC)
+	oldStart := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC)
 	repo := &recordingBookingRepository{
 		eventConfig: booking.EventConfig{
 			PageSlug:     "sales",
@@ -616,7 +616,7 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 			Timezone:     "UTC",
 			Duration:     30 * time.Minute,
 			SlotInterval: 30 * time.Minute,
-			MaxFuture:    10 * 365 * 24 * time.Hour,
+			MaxFuture:    booking.MaxBookingHorizon,
 			Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}},
 		},
 		hostEmails: map[string]string{"host_a": "host@example.com"},
@@ -641,7 +641,7 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 	handler := NewCancelBookingHandler(repo)
 
 	pageRecorder := httptest.NewRecorder()
-	handler.ServeHTTP(pageRecorder, httptest.NewRequest(http.MethodGet, "/bookings/uid_1/reschedule?token=manage_token&date=2030-01-07", nil))
+	handler.ServeHTTP(pageRecorder, httptest.NewRequest(http.MethodGet, "/bookings/uid_1/reschedule?token=manage_token&date=2027-01-04", nil))
 	if pageRecorder.Code != http.StatusOK {
 		t.Fatalf("page status = %d, want %d, body %s", pageRecorder.Code, http.StatusOK, pageRecorder.Body.String())
 	}
@@ -655,7 +655,7 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 	}
 
 	form := url.Values{}
-	form.Set("start_at", "2030-01-07T10:00:00Z")
+	form.Set("start_at", "2027-01-04T10:00:00Z")
 	post := httptest.NewRequest(http.MethodPost, "/bookings/uid_1/reschedule?token=manage_token", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	postRecorder := httptest.NewRecorder()
@@ -667,21 +667,21 @@ func TestPublicRescheduleFormFlow(t *testing.T) {
 		t.Fatalf("reschedule = %q/%q", repo.rescheduleUID, repo.rescheduleToken)
 	}
 	rescheduled := repo.listed[0]
-	if !rescheduled.Start.Equal(time.Date(2030, time.January, 7, 10, 0, 0, 0, time.UTC)) || rescheduled.CustomerNotes != "Keep notes" || len(rescheduled.Guests) != 1 || rescheduled.PaymentStatus != booking.PaymentStatusPaid {
+	if !rescheduled.Start.Equal(time.Date(2027, time.January, 4, 10, 0, 0, 0, time.UTC)) || rescheduled.CustomerNotes != "Keep notes" || len(rescheduled.Guests) != 1 || rescheduled.PaymentStatus != booking.PaymentStatusPaid {
 		t.Fatalf("rescheduled = %#v, want preserved fields and new time", rescheduled)
 	}
 
 	doneRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(doneRecorder, httptest.NewRequest(http.MethodGet, postRecorder.Header().Get("Location"), nil))
-	if doneRecorder.Code != http.StatusOK || !strings.Contains(doneRecorder.Body.String(), "Your booking is rescheduled") || !strings.Contains(doneRecorder.Body.String(), "2030-01-07 10:00") || !strings.Contains(doneRecorder.Body.String(), "A confirmation email will include your updated booking details") {
+	if doneRecorder.Code != http.StatusOK || !strings.Contains(doneRecorder.Body.String(), "Your booking is rescheduled") || !strings.Contains(doneRecorder.Body.String(), "2027-01-04 10:00") || !strings.Contains(doneRecorder.Body.String(), "A confirmation email will include your updated booking details") {
 		t.Fatalf("done = %d %s", doneRecorder.Code, doneRecorder.Body.String())
 	}
 }
 
 func TestPublicRescheduleSendsHostNotification(t *testing.T) {
-	oldStart := time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC)
+	oldStart := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC)
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", OrganizerEmail: "host@example.com", Slug: "intro-call", Name: "Intro Call", Location: "Room 4 or https://meet.example.com/intro", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", OrganizerEmail: "host@example.com", Slug: "intro-call", Name: "Intro Call", Location: "Room 4 or https://meet.example.com/intro", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: booking.MaxBookingHorizon, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
 		hostEmails:  map[string]string{"host_a": "host@example.com"},
 		listed: []booking.Booking{{
 			UID:            "uid_1",
@@ -702,7 +702,7 @@ func TestPublicRescheduleSendsHostNotification(t *testing.T) {
 	sender := &messageRecordingSender{}
 	notifier := email.NewNotifier(sender, repo)
 	form := url.Values{}
-	form.Set("start_at", "2030-01-07T10:00:00Z")
+	form.Set("start_at", "2027-01-04T10:00:00Z")
 	post := httptest.NewRequest(http.MethodPost, "/bookings/uid_1/reschedule?token=manage_token", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
@@ -764,12 +764,12 @@ func TestPublicRescheduleDateOnlyQueryUsesEventTimezone(t *testing.T) {
 
 func TestPublicRescheduleRejectsTakenSlot(t *testing.T) {
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
-		listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: booking.BookingStatusConfirmed, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC), End: time.Date(2030, time.January, 7, 9, 30, 0, 0, time.UTC)}},
-		busy:        []booking.TimeRange{{Start: time.Date(2030, time.January, 7, 10, 0, 0, 0, time.UTC), End: time.Date(2030, time.January, 7, 10, 30, 0, 0, time.UTC)}},
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: booking.MaxBookingHorizon, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
+		listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: booking.BookingStatusConfirmed, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC), End: time.Date(2027, time.January, 4, 9, 30, 0, 0, time.UTC)}},
+		busy:        []booking.TimeRange{{Start: time.Date(2027, time.January, 4, 10, 0, 0, 0, time.UTC), End: time.Date(2027, time.January, 4, 10, 30, 0, 0, time.UTC)}},
 	}
 	form := url.Values{}
-	form.Set("start_at", "2030-01-07T10:00:00Z")
+	form.Set("start_at", "2027-01-04T10:00:00Z")
 	req := httptest.NewRequest(http.MethodPost, "/bookings/uid_1/reschedule?token=manage_token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
@@ -789,8 +789,8 @@ func TestPublicRescheduleRejectsTakenSlot(t *testing.T) {
 
 func TestPublicRescheduleInvalidTimeRendersFriendlyPage(t *testing.T) {
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
-		listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: booking.BookingStatusConfirmed, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC), End: time.Date(2030, time.January, 7, 9, 30, 0, 0, time.UTC)}},
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: booking.MaxBookingHorizon, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
+		listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: booking.BookingStatusConfirmed, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC), End: time.Date(2027, time.January, 4, 9, 30, 0, 0, time.UTC)}},
 	}
 	form := url.Values{}
 	form.Set("start_at", "not-a-time")
@@ -816,11 +816,11 @@ func TestPublicRescheduleInvalidTimeRendersFriendlyPage(t *testing.T) {
 func TestPublicRescheduleRejectsCancelledAndExpired(t *testing.T) {
 	for _, status := range []string{booking.BookingStatusCancelled, booking.BookingStatusExpired} {
 		repo := &recordingBookingRepository{
-			eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
-			listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: status, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC), End: time.Date(2030, time.January, 7, 9, 30, 0, 0, time.UTC)}},
+			eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: booking.MaxBookingHorizon, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
+			listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: status, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC), End: time.Date(2027, time.January, 4, 9, 30, 0, 0, time.UTC)}},
 		}
 		form := url.Values{}
-		form.Set("start_at", "2030-01-07T10:00:00Z")
+		form.Set("start_at", "2027-01-04T10:00:00Z")
 		req := httptest.NewRequest(http.MethodPost, "/bookings/uid_1/reschedule?token=manage_token", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		recorder := httptest.NewRecorder()
@@ -838,11 +838,11 @@ func TestPublicRescheduleRejectsCancelledAndExpired(t *testing.T) {
 
 func TestPublicRescheduleExpiredPendingHoldShowsBookAnother(t *testing.T) {
 	repo := &recordingBookingRepository{
-		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: 10 * 365 * 24 * time.Hour, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
-		listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: booking.BookingStatusPending, PaymentStatus: booking.PaymentStatusPending, PaymentProviderID: "manual_123", ExpiresAt: time.Now().UTC().Add(-time.Minute), CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC), End: time.Date(2030, time.January, 7, 9, 30, 0, 0, time.UTC)}},
+		eventConfig: booking.EventConfig{PageSlug: "sales", HostUserUID: "host_a", Slug: "intro-call", Name: "Intro Call", Timezone: "UTC", Duration: 30 * time.Minute, SlotInterval: 30 * time.Minute, MaxFuture: booking.MaxBookingHorizon, Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "11:00"}}},
+		listed:      []booking.Booking{{UID: "uid_1", ManageToken: "manage_token", PageSlug: "sales", HostUserUID: "host_a", EventSlug: "intro-call", Status: booking.BookingStatusPending, PaymentStatus: booking.PaymentStatusPending, PaymentProviderID: "manual_123", ExpiresAt: time.Now().UTC().Add(-time.Minute), CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC), End: time.Date(2027, time.January, 4, 9, 30, 0, 0, time.UTC)}},
 	}
 	form := url.Values{}
-	form.Set("start_at", "2030-01-07T10:00:00Z")
+	form.Set("start_at", "2027-01-04T10:00:00Z")
 	req := httptest.NewRequest(http.MethodPost, "/bookings/uid_1/reschedule?token=manage_token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()

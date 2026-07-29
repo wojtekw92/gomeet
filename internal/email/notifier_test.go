@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -368,6 +369,97 @@ func TestProcessorMarksRetryableBeforeMaxAttempts(t *testing.T) {
 	}
 }
 
+func TestProcessorReleasesClaimedDeliveriesWhenWorkerIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	repo := &recordingQueueRepository{deliveries: []Delivery{
+		{
+			ID:          1,
+			Recipient:   "ada@example.com",
+			Status:      DeliveryStatusInProgress,
+			Attempts:    2,
+			MaxAttempts: DefaultMaxDeliveryAttempts,
+			Message:     Message{To: []string{"ada@example.com"}, Subject: "Hello"},
+		},
+		{
+			ID:          2,
+			Recipient:   "grace@example.com",
+			Status:      DeliveryStatusInProgress,
+			Attempts:    1,
+			MaxAttempts: DefaultMaxDeliveryAttempts,
+			Message:     Message{To: []string{"grace@example.com"}, Subject: "Hello"},
+		},
+	}}
+	processor := NewProcessor(cancelWorkerSender{cancel: cancel}, repo)
+	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+
+	processed, err := processor.Process(ctx, now, 10)
+
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if processed != 0 {
+		t.Fatalf("processed = %d, want 0", processed)
+	}
+	if !slices.Equal(repo.releasedIDs, []int64{1, 2}) {
+		t.Fatalf("released IDs = %v, want [1 2]", repo.releasedIDs)
+	}
+	if repo.retryableID != 0 || repo.failedID != 0 || repo.sentID != 0 {
+		t.Fatalf("retryableID=%d failedID=%d sentID=%d, want no delivery result", repo.retryableID, repo.failedID, repo.sentID)
+	}
+}
+
+func TestProcessorReleasesClaimWhenWorkerDeadlineExpires(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	repo := &recordingQueueRepository{deliveries: []Delivery{{
+		ID:          1,
+		Recipient:   "ada@example.com",
+		Status:      DeliveryStatusInProgress,
+		Attempts:    2,
+		MaxAttempts: DefaultMaxDeliveryAttempts,
+		Message:     Message{To: []string{"ada@example.com"}, Subject: "Hello"},
+	}}}
+	processor := NewProcessor(cancelAwareEmailSender{}, repo)
+	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+
+	processed, err := processor.Process(ctx, now, 10)
+
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if processed != 0 || !slices.Equal(repo.releasedIDs, []int64{1}) {
+		t.Fatalf("processed=%d released IDs=%v, want unprocessed released delivery", processed, repo.releasedIDs)
+	}
+	if repo.retryableID != 0 || repo.failedID != 0 {
+		t.Fatalf("retryableID=%d failedID=%d, want no failed attempt", repo.retryableID, repo.failedID)
+	}
+}
+
+func TestProcessorCountsIndependentSenderDeadlineAsAttempt(t *testing.T) {
+	repo := &recordingQueueRepository{deliveries: []Delivery{{
+		ID:          1,
+		Recipient:   "ada@example.com",
+		Status:      DeliveryStatusInProgress,
+		Attempts:    2,
+		MaxAttempts: DefaultMaxDeliveryAttempts,
+		Message:     Message{To: []string{"ada@example.com"}, Subject: "Hello"},
+	}}}
+	processor := NewProcessor(errorEmailSender{err: context.DeadlineExceeded}, repo)
+	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+
+	processed, err := processor.Process(context.Background(), now, 10)
+
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if processed != 1 || repo.failedID != 1 {
+		t.Fatalf("processed=%d failedID=%d, want deadline counted as final attempt", processed, repo.failedID)
+	}
+	if len(repo.releasedIDs) != 0 || repo.retryableID != 0 {
+		t.Fatalf("released IDs=%v retryableID=%d, want failed delivery", repo.releasedIDs, repo.retryableID)
+	}
+}
+
 func TestProcessorMarksSuccessfulDeliverySent(t *testing.T) {
 	repo := &recordingQueueRepository{deliveries: []Delivery{{
 		ID:        1,
@@ -476,6 +568,31 @@ func (failingEmailSender) Send(context.Context, Message) error {
 	return errors.New("smtp unavailable")
 }
 
+type cancelWorkerSender struct {
+	cancel context.CancelFunc
+}
+
+func (s cancelWorkerSender) Send(ctx context.Context, _ Message) error {
+	s.cancel()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+type cancelAwareEmailSender struct{}
+
+func (cancelAwareEmailSender) Send(ctx context.Context, _ Message) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+type errorEmailSender struct {
+	err error
+}
+
+func (s errorEmailSender) Send(context.Context, Message) error {
+	return s.err
+}
+
 type recordingQueueRepository struct {
 	deliveries    []Delivery
 	enqueuedID    int64
@@ -484,6 +601,7 @@ type recordingQueueRepository struct {
 	retryableID   int64
 	failedID      int64
 	sentID        int64
+	releasedIDs   []int64
 	nextAttemptAt time.Time
 	sentErr       error
 	retryableErr  error
@@ -523,6 +641,11 @@ func (r *recordingQueueRepository) MarkEmailDeliveryRetryable(id int64, errorTex
 func (r *recordingQueueRepository) MarkEmailDeliveryFailed(id int64, errorText string, attemptedAt time.Time) error {
 	r.failedID = id
 	return r.failedErr
+}
+
+func (r *recordingQueueRepository) ReleaseEmailDelivery(id int64) error {
+	r.releasedIDs = append(r.releasedIDs, id)
+	return nil
 }
 
 func (r *recordingQueueRepository) ClaimPendingEmailDeliveries(now time.Time, limit int) ([]Delivery, error) {

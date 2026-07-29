@@ -24,7 +24,7 @@ func requireSameOriginWithPublicURL(next http.Handler, publicURL string) http.Ha
 		}
 		allowedOrigins := []requestOrigin{{scheme: requestScheme(r), host: r.Host}}
 		if hasPublicOrigin {
-			allowedOrigins = append(allowedOrigins, publicOrigin)
+			allowedOrigins = []requestOrigin{publicOrigin}
 		}
 
 		origin := r.Header.Get("Origin")

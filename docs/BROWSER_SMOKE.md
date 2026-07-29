@@ -17,6 +17,8 @@ GOMEET_BROWSER_SMOKE_PORT=18080 GOMEET_BROWSER_SMOKE_CHROME_PORT=19222 node scri
 
 The runner starts `go run ./cmd/gomeet` with a disposable SQLite database, creates the first admin in the browser, creates and edits a workspace event through the workspace UI, opens the public booking page, verifies local assets/no CDN, drives month/week navigation, checks field preservation across calendar swaps, selects a slot, submits a free booking, and confirms the booked slot is no longer offered. It also creates a paid event, submits a paid booking, saves a payment reference from the public manage page, confirms payment from the authenticated workspace booking detail page, verifies the paid/confirmed UI state on public and workspace pages, confirms the paid slot remains hidden, and opens the admin users/workspaces page.
 
+The child app receives normal system variables such as `PATH` and preserves `CHROME_BIN` for the browser process, but it does not inherit arbitrary `GOMEET_*` values from the operator shell. The runner explicitly uses the development environment, local HTTP, insecure local cookies, a disabled email worker with empty SMTP settings, and disabled automatic calendar sync.
+
 If Chrome is unavailable in an environment, use the manual checkpoints below before a release when htmx/Alpine behavior changes or when validating browser behavior after packaging changes.
 
 Start a local server with representative data, then open the public booking page and an authenticated workspace in a real browser.
@@ -35,6 +37,7 @@ Start a local server with representative data, then open the public booking page
 - Confirm `#booking-calendar` contains `form.booking-flow[data-booking-flow]` and a `.booking-calendar-region`.
 - Click `Next month` and `Previous month`; confirm only `#booking-calendar` changes and a marker set on `window` before the click still exists afterward.
 - Click `Week`, then `Next week` and `Previous week`; confirm the DOM contains `.week-grid[aria-label="Available week"]` and at least one `input[name="start_at"]` when availability exists.
+- Change the browser timezone to one that differs from the event timezone; confirm `[data-booking-timezone]`, visible slot hours, and the selected date/time use the browser timezone after initial load and calendar navigation. Confirm the event-date timezone note is visible.
 - Select a slot with `input[name="start_at"]`; confirm `[data-confirmation-step]` is visible, `[data-selected-date]` is not `-`, and `[data-selected-time]` is not `-`.
 - Fill `input[name="customer_name"]`, `input[name="customer_email"]`, `input[name="customer_phone"]`, `textarea[name="customer_notes"]`, and at least one `input[name="guest_email"]` after pressing `[data-add-guest]`.
 - Navigate between Month and Week using the page controls; confirm those field values are still populated after the htmx/fetch calendar swap.

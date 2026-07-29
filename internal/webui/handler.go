@@ -900,8 +900,9 @@ func parseEventForm(r *http.Request, pageSlug, eventSlug string, existing bookin
 	}
 	if form.MaxFutureDays != "" {
 		days, err := strconv.ParseFloat(form.MaxFutureDays, 64)
-		if err != nil || days < 0 || math.IsNaN(days) || math.IsInf(days, 0) {
-			return booking.EventConfig{}, form, fmt.Errorf("booking window days must be zero or greater")
+		maxDays := booking.MaxBookingHorizon.Hours() / 24
+		if err != nil || days <= 0 || days > maxDays || math.IsNaN(days) || math.IsInf(days, 0) {
+			return booking.EventConfig{}, form, fmt.Errorf("booking window days must be greater than zero and no more than 365")
 		}
 		form.MaxFutureMinutes = strconv.Itoa(int(math.Round(days * 24 * 60)))
 	}
@@ -1072,7 +1073,7 @@ func syncWorkspaceCalendarSource(ctx context.Context, repo Repository, client wo
 		return saveCalendarSyncError(repo, source, friendlyCalendarError(fetchErr))
 	}
 	now := time.Now().UTC()
-	parsed, parseErr := calendar.ParseICal(calendar.ParseRequest{Source: source, From: now, Until: now.AddDate(1, 0, 0), Data: data})
+	parsed, parseErr := calendar.ParseICal(calendar.ParseRequest{Source: source, From: now, Until: now.Add(booking.MaxBookingHorizon), Data: data})
 	if parseErr != nil {
 		return saveCalendarSyncError(repo, source, "Could not read that iCal feed. Check that the URL points to a valid calendar.")
 	}

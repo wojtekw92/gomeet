@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"gomeet/internal/email"
@@ -16,6 +17,7 @@ type Config struct {
 	PublicURL                        string
 	SecureCookies                    bool
 	SMTPConfigured                   bool
+	HTTPSetupEnabled                 bool
 	Version                          string
 	EmailWorkerDisabled              bool
 	EmailWorkerInterval              time.Duration
@@ -27,10 +29,11 @@ type Config struct {
 	CalendarSyncInterval             time.Duration
 	CalendarSyncLastRun              func() time.Time
 	CalendarFreshnessThreshold       time.Duration
+	TrustedProxyCIDRs                []netip.Prefix
 }
 
 func NewHandler(db *sql.DB) (http.Handler, error) {
-	return NewHandlerWithConfig(db, Config{})
+	return NewHandlerWithConfig(db, Config{HTTPSetupEnabled: true})
 }
 
 func NewHandlerWithConfig(db *sql.DB, config Config) (http.Handler, error) {
@@ -51,6 +54,7 @@ func NewHandlerWithConfig(db *sql.DB, config Config) (http.Handler, error) {
 		PublicURL:                        config.PublicURL,
 		SecureCookies:                    config.SecureCookies,
 		SMTPConfigured:                   config.SMTPConfigured,
+		HTTPSetupEnabled:                 config.HTTPSetupEnabled,
 		Version:                          config.Version,
 		EmailWorkerDisabled:              config.EmailWorkerDisabled,
 		EmailWorkerInterval:              config.EmailWorkerInterval,
@@ -62,5 +66,6 @@ func NewHandlerWithConfig(db *sql.DB, config Config) (http.Handler, error) {
 		CalendarSyncInterval:             config.CalendarSyncInterval,
 		CalendarSyncLastRun:              config.CalendarSyncLastRun,
 		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
+		TrustedProxyCIDRs:                config.TrustedProxyCIDRs,
 	}), nil
 }

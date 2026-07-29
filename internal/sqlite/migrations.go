@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"gomeet/internal/booking"
 	"gomeet/internal/email"
 )
 
@@ -18,6 +19,13 @@ func Migrate(db *sql.DB) error {
 	`)
 	if err != nil {
 		return fmt.Errorf("create schema migrations table: %w", err)
+	}
+	var currentVersion int
+	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&currentVersion); err != nil {
+		return fmt.Errorf("load schema version before migration: %w", err)
+	}
+	if currentVersion > latestMigrationVersion {
+		return fmt.Errorf("migrate database: schema version %d is newer than supported version %d", currentVersion, latestMigrationVersion)
 	}
 
 	_, err = db.Exec(`
@@ -162,6 +170,33 @@ func Migrate(db *sql.DB) error {
 		return err
 	}
 	if err := migrateVersion24(db); err != nil {
+		return err
+	}
+	if err := migrateVersion25(db); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func migrateVersion25(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 25)`).Scan(&exists); err != nil {
+		return fmt.Errorf("check schema version 25: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+
+	horizonMinutes := int(booking.MaxBookingHorizon / time.Minute)
+	if _, err := db.Exec(`
+		UPDATE event_types
+		SET max_future_minutes = ?
+		WHERE max_future_minutes = 0 OR max_future_minutes > ?
+	`, horizonMinutes, horizonMinutes); err != nil {
+		return fmt.Errorf("migrate schema version 25: %w", err)
+	}
+	if err := recordMigration(db, 25); err != nil {
 		return err
 	}
 

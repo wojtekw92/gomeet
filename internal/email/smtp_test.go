@@ -92,7 +92,57 @@ func TestSMTPSenderHonorsContextDeadlineWhileWaitingForServer(t *testing.T) {
 	}
 }
 
-func TestSMTPSenderUsesBareEnvelopeAddressesAndPreservesMIMEHeaders(t *testing.T) {
+func TestSMTPSenderRequiresSTARTTLSBeforeAuthenticationOrMail(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	commands := make(chan []string, 1)
+	serverErrors := make(chan error, 1)
+	go func() {
+		captured, err := capturePlaintextSMTPCommands(ln)
+		if err != nil {
+			serverErrors <- err
+			return
+		}
+		commands <- captured
+	}()
+
+	addr := ln.Addr().(*net.TCPAddr)
+	sender, err := NewSMTPSender(SMTPConfig{
+		Host:       "127.0.0.1",
+		Port:       addr.Port,
+		Username:   "user",
+		Password:   "secret",
+		From:       "noreply@example.com",
+		RequireTLS: true,
+	})
+	if err != nil {
+		t.Fatalf("NewSMTPSender: %v", err)
+	}
+
+	err = sender.Send(context.Background(), Message{To: []string{"ada@example.com"}, Subject: "Hello", TextBody: "Hi"})
+	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+		t.Fatalf("Send error = %v, want missing STARTTLS error", err)
+	}
+
+	select {
+	case err := <-serverErrors:
+		t.Fatalf("fake SMTP server: %v", err)
+	case captured := <-commands:
+		for _, command := range captured {
+			if strings.HasPrefix(command, "AUTH ") || strings.HasPrefix(command, "MAIL FROM:") {
+				t.Fatalf("SMTP commands = %#v, want failure before AUTH or MAIL", captured)
+			}
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for fake SMTP server")
+	}
+}
+
+func TestSMTPSenderAllowsPlaintextWhenTLSIsOptional(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -112,9 +162,10 @@ func TestSMTPSenderUsesBareEnvelopeAddressesAndPreservesMIMEHeaders(t *testing.T
 
 	addr := ln.Addr().(*net.TCPAddr)
 	sender, err := NewSMTPSender(SMTPConfig{
-		Host: "127.0.0.1",
-		Port: addr.Port,
-		From: "GoMeet Notifications <noreply@example.com>",
+		Host:       "127.0.0.1",
+		Port:       addr.Port,
+		From:       "GoMeet Notifications <noreply@example.com>",
+		RequireTLS: false,
 	})
 	if err != nil {
 		t.Fatalf("NewSMTPSender: %v", err)
@@ -219,6 +270,41 @@ func captureSMTPConversation(ln net.Listener) (fakeSMTPCapture, error) {
 		}
 		if err != nil {
 			return fakeSMTPCapture{}, err
+		}
+	}
+}
+
+func capturePlaintextSMTPCommands(ln net.Listener) ([]string, error) {
+	conn, err := ln.Accept()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+	writer := bufio.NewWriter(conn)
+	if _, err := writer.WriteString("220 fake-smtp ESMTP ready\r\n"); err != nil {
+		return nil, err
+	}
+	if err := writer.Flush(); err != nil {
+		return nil, err
+	}
+
+	var commands []string
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return commands, nil
+		}
+		command := strings.TrimRight(line, "\r\n")
+		commands = append(commands, command)
+		if strings.HasPrefix(command, "EHLO ") || strings.HasPrefix(command, "HELO ") {
+			if _, err := writer.WriteString("250-fake-smtp\r\n250 AUTH PLAIN\r\n"); err != nil {
+				return nil, err
+			}
+			if err := writer.Flush(); err != nil {
+				return nil, err
+			}
 		}
 	}
 }

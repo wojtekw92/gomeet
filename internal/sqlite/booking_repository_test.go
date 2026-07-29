@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,7 +15,7 @@ import (
 	"gomeet/internal/calendar"
 	"gomeet/internal/email"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 func TestBookingRepositorySavesAndListsBusyWindows(t *testing.T) {
@@ -110,6 +111,86 @@ func TestBookingRepositoryLoadSessionHonorsExpiry(t *testing.T) {
 
 	_, err = repo.LoadSession(tokenHash, expiresAt)
 	assertErrorContains(t, err, "load session")
+}
+
+func TestBookingRepositoryConcurrentBootstrapAdminAllowsOnlyOne(t *testing.T) {
+	driverName := fmt.Sprintf("sqlite3_bootstrap_%d", time.Now().UnixNano())
+	sql.Register(driverName, &sqlite3.SQLiteDriver{ConnectHook: func(conn *sqlite3.SQLiteConn) error {
+		return conn.RegisterFunc("pause_bootstrap_insert", func() int {
+			time.Sleep(250 * time.Millisecond)
+			return 0
+		}, false)
+	}})
+	db, err := sql.Open(driverName, filepath.Join(t.TempDir(), "bootstrap.db")+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(2)
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if _, err := db.Exec(`
+		CREATE TRIGGER pause_bootstrap_admin_insert
+		BEFORE INSERT ON users
+		WHEN NEW.email IN ('admin0@example.com', 'admin1@example.com')
+		BEGIN
+			SELECT pause_bootstrap_insert();
+		END;
+	`); err != nil {
+		t.Fatalf("create bootstrap pause trigger: %v", err)
+	}
+
+	repo := NewBookingRepository(db)
+	startLine := make(chan struct{})
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		i := i
+		go func() {
+			<-startLine
+			_, err := repo.BootstrapAdmin(fmt.Sprintf("admin%d@example.com", i), fmt.Sprintf("Admin %d", i), fmt.Sprintf("hash-%d", i))
+			errs <- err
+		}()
+	}
+
+	close(startLine)
+	successes := 0
+	alreadyExists := 0
+	for i := 0; i < 2; i++ {
+		err := <-errs
+		if err == nil {
+			successes++
+			continue
+		}
+		if strings.Contains(err.Error(), "admin already exists") {
+			alreadyExists++
+			continue
+		}
+		t.Fatalf("BootstrapAdmin returned unexpected error: %v", err)
+	}
+	if successes != 1 || alreadyExists != 1 {
+		t.Fatalf("successes = %d, alreadyExists = %d, want 1 each", successes, alreadyExists)
+	}
+
+	count, err := repo.AdminCount()
+	if err != nil {
+		t.Fatalf("AdminCount returned error: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("active credentialed global admin count = %d, want 1", count)
+	}
+
+	if _, err := repo.CreateLoginUser("later@example.com", "Later Admin", "later-hash", true); err != nil {
+		t.Fatalf("CreateLoginUser later admin returned error: %v", err)
+	}
+	count, err = repo.AdminCount()
+	if err != nil {
+		t.Fatalf("AdminCount after normal admin creation returned error: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("active credentialed global admin count = %d, want 2 after normal admin creation", count)
+	}
 }
 
 func TestBookingRepositoryCreateLoginUserPersistsAdminAndRejectsDuplicateEmail(t *testing.T) {
@@ -685,6 +766,38 @@ func TestMigrateRecordsSchemaVersion(t *testing.T) {
 	}
 }
 
+func TestMigrateRejectsNewerSchemaBeforeApplyingMigrations(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	newerVersion := latestMigrationVersion + 1
+	if _, err := db.Exec(`
+		CREATE TABLE schema_migrations (
+			version INTEGER PRIMARY KEY,
+			applied_at TEXT NOT NULL
+		);
+		INSERT INTO schema_migrations (version, applied_at) VALUES (?, '2026-01-01T00:00:00.000000000Z');
+	`, newerVersion); err != nil {
+		t.Fatalf("create newer schema state: %v", err)
+	}
+
+	err = Migrate(db)
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("schema version %d is newer than supported version %d", newerVersion, latestMigrationVersion)) {
+		t.Fatalf("Migrate error = %v, want contextual newer schema error", err)
+	}
+
+	var bookingsTable int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'bookings'`).Scan(&bookingsTable); err != nil {
+		t.Fatalf("check bookings table: %v", err)
+	}
+	if bookingsTable != 0 {
+		t.Fatalf("bookings table count = %d, want 0", bookingsTable)
+	}
+}
+
 func TestMigrateVersion22AddsEventLocation(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -756,6 +869,69 @@ func TestMigrateVersion24AddsActiveLoginUsers(t *testing.T) {
 	}
 	if active != 1 {
 		t.Fatalf("system is_active = %d, want 1", active)
+	}
+}
+
+func TestMigrateVersion25CapsLegacyBookingHorizons(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	for _, slug := range []string{"zero", "over", "within"} {
+		config := validEventConfig()
+		config.Slug = slug
+		if err := NewBookingRepository(db).SaveEventConfig(config); err != nil {
+			t.Fatalf("save %s event: %v", slug, err)
+		}
+	}
+	if _, err := db.Exec(`
+		UPDATE event_types SET max_future_minutes = 0 WHERE slug = 'zero';
+		UPDATE event_types SET max_future_minutes = 525601 WHERE slug = 'over';
+		UPDATE event_types SET max_future_minutes = 10080 WHERE slug = 'within';
+		DELETE FROM schema_migrations WHERE version = 25;
+	`); err != nil {
+		t.Fatalf("prepare version 24 data: %v", err)
+	}
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate version 25: %v", err)
+	}
+
+	rows, err := db.Query(`SELECT slug, max_future_minutes FROM event_types ORDER BY slug`)
+	if err != nil {
+		t.Fatalf("query migrated event horizons: %v", err)
+	}
+	defer rows.Close()
+	want := map[string]int{"over": 525600, "within": 10080, "zero": 525600}
+	for rows.Next() {
+		var slug string
+		var minutes int
+		if err := rows.Scan(&slug, &minutes); err != nil {
+			t.Fatalf("scan migrated event horizon: %v", err)
+		}
+		if minutes != want[slug] {
+			t.Fatalf("%s max_future_minutes = %d, want %d", slug, minutes, want[slug])
+		}
+		delete(want, slug)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate migrated event horizons: %v", err)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing migrated events: %#v", want)
+	}
+
+	var recorded int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 25`).Scan(&recorded); err != nil {
+		t.Fatalf("query migration 25: %v", err)
+	}
+	if recorded != 1 {
+		t.Fatalf("migration 25 records = %d, want 1", recorded)
 	}
 }
 
@@ -1026,6 +1202,51 @@ func TestBookingRepositoryQueuesAndClaimsEmailDeliveries(t *testing.T) {
 	}
 }
 
+func TestBookingRepositoryReleasesEmailDeliveryWithoutConsumingAttempt(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	repo := NewBookingRepository(db)
+	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	id, err := repo.EnqueueEmailDelivery("booking_1", email.DeliveryBookingConfirmation, "ada@example.com", email.Message{
+		To:      []string{"ada@example.com"},
+		Subject: "Booking confirmed",
+	}, now)
+	if err != nil {
+		t.Fatalf("EnqueueEmailDelivery returned error: %v", err)
+	}
+	if claimed, err := repo.ClaimPendingEmailDeliveries(now, 10); err != nil || len(claimed) != 1 {
+		t.Fatalf("ClaimPendingEmailDeliveries = %#v, %v; want one claim", claimed, err)
+	}
+
+	if err := repo.ReleaseEmailDelivery(id); err != nil {
+		t.Fatalf("ReleaseEmailDelivery returned error: %v", err)
+	}
+
+	var status, errorText string
+	var attempts int
+	var lastAttemptAt sql.NullString
+	if err := db.QueryRow(`SELECT status, error, attempts, last_attempt_at FROM email_deliveries WHERE id = ?`, id).Scan(&status, &errorText, &attempts, &lastAttemptAt); err != nil {
+		t.Fatalf("load released delivery: %v", err)
+	}
+	if status != email.DeliveryStatusPending || errorText != "" || attempts != 0 || lastAttemptAt.Valid {
+		t.Fatalf("status=%q error=%q attempts=%d lastAttemptAt=%v, want clean pending delivery", status, errorText, attempts, lastAttemptAt)
+	}
+	reclaimed, err := repo.ClaimPendingEmailDeliveries(now, 10)
+	if err != nil {
+		t.Fatalf("reclaim released delivery: %v", err)
+	}
+	if len(reclaimed) != 1 || reclaimed[0].ID != id || reclaimed[0].Attempts != 0 {
+		t.Fatalf("reclaimed = %#v, want immediately processable delivery without attempts", reclaimed)
+	}
+}
+
 func TestBookingRepositoryReclaimsStaleInProgressEmailDeliveries(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -1191,6 +1412,30 @@ func TestBookingRepositoryMigrationStateRequiresEveryExpectedVersion(t *testing.
 	}
 	if !strings.Contains(err.Error(), "version 7 missing") {
 		t.Fatalf("MigrationState error = %v, want version 7 missing", err)
+	}
+}
+
+func TestBookingRepositoryMigrationStateRejectsNewerVersion(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	newerVersion := latestMigrationVersion + 1
+	if _, err := db.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, newerVersion, formatTime(time.Now().UTC())); err != nil {
+		t.Fatalf("insert newer schema version: %v", err)
+	}
+
+	current, expected, err := NewBookingRepository(db).MigrationState()
+	if current != newerVersion || expected != latestMigrationVersion {
+		t.Fatalf("MigrationState = (%d, %d), want (%d, %d)", current, expected, newerVersion, latestMigrationVersion)
+	}
+	if err == nil || !strings.Contains(err.Error(), "newer than supported") {
+		t.Fatalf("MigrationState error = %v, want newer schema error", err)
 	}
 }
 

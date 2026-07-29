@@ -1,0 +1,31 @@
+{
+	admin off
+	email {$ACME_EMAIL}
+}
+
+http://{$GOMEET_DOMAIN} {
+	redir https://{$GOMEET_DOMAIN}{uri} permanent
+}
+
+{$GOMEET_DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 64KB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	reverse_proxy gomeet:8080
+
+	log {
+		output stdout
+		format json
+	}
+}

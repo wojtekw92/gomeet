@@ -61,6 +61,7 @@ type QueueRepository interface {
 	MarkEmailDeliverySent(id int64, sentAt time.Time) error
 	MarkEmailDeliveryRetryable(id int64, errorText string, nextAttemptAt, attemptedAt time.Time) error
 	MarkEmailDeliveryFailed(id int64, errorText string, attemptedAt time.Time) error
+	ReleaseEmailDelivery(id int64) error
 	ClaimPendingEmailDeliveries(now time.Time, limit int) ([]Delivery, error)
 }
 

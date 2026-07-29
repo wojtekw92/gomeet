@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -42,15 +43,34 @@ func TestNewHandlerWiresBookingAPIToSQLite(t *testing.T) {
 	}
 
 	first := httptest.NewRecorder()
-	handler.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if first.Code != http.StatusCreated {
 		t.Fatalf("first status = %d, want %d, body %s", first.Code, http.StatusCreated, first.Body.String())
 	}
 
 	second := httptest.NewRecorder()
-	handler.ServeHTTP(second, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(second, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if second.Code != http.StatusBadRequest {
 		t.Fatalf("second status = %d, want %d, body %s", second.Code, http.StatusBadRequest, second.Body.String())
+	}
+}
+
+func TestNewHandlerPassesHTTPSetupConfigToRouter(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	handler, err := NewHandlerWithConfig(db, Config{HTTPSetupEnabled: true})
+	if err != nil {
+		t.Fatalf("NewHandlerWithConfig returned error: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/setup", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /setup status = %d, want %d", recorder.Code, http.StatusOK)
 	}
 }
 
@@ -94,18 +114,18 @@ func TestSlotsAPIExcludesPersistedBookings(t *testing.T) {
 	}
 
 	bookingResponse := httptest.NewRecorder()
-	handler.ServeHTTP(bookingResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(bookingResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if bookingResponse.Code != http.StatusCreated {
 		t.Fatalf("booking status = %d, want %d, body %s", bookingResponse.Code, http.StatusCreated, bookingResponse.Body.String())
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
 
-	want := `{"slots":[{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -129,7 +149,7 @@ func TestCancellationFreesSlotAndAllowsRebooking(t *testing.T) {
 	}
 
 	bookingResponse := httptest.NewRecorder()
-	handler.ServeHTTP(bookingResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(bookingResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if bookingResponse.Code != http.StatusCreated {
 		t.Fatalf("booking status = %d, want %d, body %s", bookingResponse.Code, http.StatusCreated, bookingResponse.Body.String())
 	}
@@ -145,7 +165,7 @@ func TestCancellationFreesSlotAndAllowsRebooking(t *testing.T) {
 	}
 
 	rebookResponse := httptest.NewRecorder()
-	handler.ServeHTTP(rebookResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(rebookResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if rebookResponse.Code != http.StatusCreated {
 		t.Fatalf("rebook status = %d, want %d, body %s", rebookResponse.Code, http.StatusCreated, rebookResponse.Body.String())
 	}
@@ -168,7 +188,7 @@ func TestAdminBookingListForceCancelAndRebook(t *testing.T) {
 	}
 
 	bookingResponse := httptest.NewRecorder()
-	handler.ServeHTTP(bookingResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(bookingResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if bookingResponse.Code != http.StatusCreated {
 		t.Fatalf("booking status = %d, want %d, body %s", bookingResponse.Code, http.StatusCreated, bookingResponse.Body.String())
 	}
@@ -193,7 +213,7 @@ func TestAdminBookingListForceCancelAndRebook(t *testing.T) {
 	}
 
 	rebookResponse := httptest.NewRecorder()
-	handler.ServeHTTP(rebookResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2030-01-07T09:00:00+01:00"))))
+	handler.ServeHTTP(rebookResponse, httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(validBookingJSON("2027-01-04T09:00:00+01:00"))))
 	if rebookResponse.Code != http.StatusCreated {
 		t.Fatalf("rebook status = %d, want %d, body %s", rebookResponse.Code, http.StatusCreated, rebookResponse.Body.String())
 	}
@@ -217,7 +237,7 @@ func TestPublicEventBookingExcludesBookedSlot(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"customer_phone": "+48123123123"
@@ -229,7 +249,7 @@ func TestPublicEventBookingExcludesBookedSlot(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
@@ -237,7 +257,7 @@ func TestPublicEventBookingExcludesBookedSlot(t *testing.T) {
 		t.Fatalf("slots Cache-Control = %q, want no-store", slotsResponse.Header().Get("Cache-Control"))
 	}
 
-	want := `{"slots":[{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -262,7 +282,7 @@ func TestGuestDeclineFlowKeepsBookingConfirmedAndSlotBlocked(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"customer_phone": "+48123123123",
@@ -310,11 +330,11 @@ func TestGuestDeclineFlowKeepsBookingConfirmedAndSlotBlocked(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
-	want := `{"slots":[{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -349,9 +369,9 @@ func TestPublicEventSlotsExcludeSyncedCalendarBusyTime(t *testing.T) {
 
 	syncBody := strings.NewReader(`{
 		"source_name":"work",
-		"from":"2030-01-07T00:00:00Z",
-		"until":"2030-01-08T00:00:00Z",
-		"ical":"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:event-1\nDTSTART:20300107T080000Z\nDTEND:20300107T083000Z\nSUMMARY:Busy\nEND:VEVENT\nEND:VCALENDAR"
+		"from":"2027-01-04T00:00:00Z",
+		"until":"2027-01-05T00:00:00Z",
+		"ical":"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:event-1\nDTSTART:20270104T080000Z\nDTEND:20270104T083000Z\nSUMMARY:Busy\nEND:VEVENT\nEND:VCALENDAR"
 	}`)
 	syncRequest := httptest.NewRequest(http.MethodPost, "/admin/users/host_a/calendars/sync", syncBody)
 	addAdminSession(t, db, syncRequest)
@@ -362,12 +382,12 @@ func TestPublicEventSlotsExcludeSyncedCalendarBusyTime(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
 
-	want := `{"slots":[{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -394,7 +414,7 @@ func TestPublicPageEventBookingExcludesBookedSlot(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -405,12 +425,12 @@ func TestPublicPageEventBookingExcludesBookedSlot(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
 
-	want := `{"slots":[{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -443,12 +463,14 @@ func TestConcurrentPublicPageEventBookingAllowsOnlyOneSameSlot(t *testing.T) {
 			defer wg.Done()
 			<-startLine
 			body := strings.NewReader(`{
-				"start_at": "2030-01-07T09:00:00+01:00",
+				"start_at": "2027-01-04T09:00:00+01:00",
 				"customer_name": "Ada Lovelace",
 				"customer_email": "ada` + string(rune('0'+i)) + `@example.com"
 			}`)
+			request := httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/bookings", body)
+			request.RemoteAddr = "192.0.2." + strconv.Itoa(i+1) + ":1234"
 			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/bookings", body))
+			handler.ServeHTTP(response, request)
 			responses <- response
 		}()
 	}
@@ -476,12 +498,45 @@ func TestConcurrentPublicPageEventBookingAllowsOnlyOneSameSlot(t *testing.T) {
 		t.Fatalf("created = %d, rejected = %d, want 1 created and 9 rejected", created, rejected)
 	}
 
-	bookings, err := repo.ListBookingsForPage("sales", time.Date(2030, time.January, 7, 0, 0, 0, 0, time.UTC), time.Date(2030, time.January, 8, 0, 0, 0, 0, time.UTC))
+	bookings, err := repo.ListBookingsForPage("sales", time.Date(2027, time.January, 4, 0, 0, 0, 0, time.UTC), time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("ListBookingsForPage returned error: %v", err)
 	}
 	if len(bookings) != 1 {
 		t.Fatalf("saved bookings = %d, want 1", len(bookings))
+	}
+}
+
+func TestNewHandlerPassesTrustedProxyCIDRsToRateLimiter(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	handler, err := NewHandlerWithConfig(db, Config{TrustedProxyCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	if err != nil {
+		t.Fatalf("NewHandlerWithConfig returned error: %v", err)
+	}
+
+	for i := 0; i < 5; i++ {
+		request := httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(`{}`))
+		request.RemoteAddr = "10.0.0.2:1234"
+		request.Header.Set("X-Forwarded-For", "198.51.100.1")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code == http.StatusTooManyRequests {
+			t.Fatalf("client one request %d was rate limited early", i+1)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/events/intro-call/bookings", strings.NewReader(`{}`))
+	request.RemoteAddr = "10.0.0.2:1234"
+	request.Header.Set("X-Forwarded-For", "198.51.100.2")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code == http.StatusTooManyRequests {
+		t.Fatalf("second forwarded client incorrectly shared the first client's quota")
 	}
 }
 
@@ -507,7 +562,7 @@ func TestPublicURLPropagatesToBookingResponseAndEmails(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"guest_emails": ["grace@example.com"]
@@ -557,7 +612,7 @@ func TestExpiredPendingPublicPageEventBookingFreesSlotAndRejectsConfirm(t *testi
 	if err != nil {
 		t.Fatalf("load location: %v", err)
 	}
-	start := time.Date(2030, time.January, 7, 9, 0, 0, 0, loc)
+	start := time.Date(2027, time.January, 4, 9, 0, 0, 0, loc)
 	end := start.Add(30 * time.Minute)
 	pending := booking.Booking{
 		UID:               "uid_expired",
@@ -623,7 +678,7 @@ func TestPublicPageEventCancellationFreesSlot(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -640,12 +695,12 @@ func TestPublicPageEventCancellationFreesSlot(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
 
-	want := `{"slots":[{"start":"2030-01-07T09:00:00+01:00","end":"2030-01-07T09:30:00+01:00"},{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:00:00+01:00","end":"2027-01-04T09:30:00+01:00"},{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -677,7 +732,7 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com",
 		"customer_notes": "Keep the notes",
@@ -705,6 +760,7 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 
 	confirmRequest := httptest.NewRequest(http.MethodPost, created.Booking.CheckoutURL, nil)
 	addAdminSession(t, db, confirmRequest)
+	confirmRequest.Header.Set("Origin", "https://meet.example.com")
 	confirmResponse := httptest.NewRecorder()
 	handler.ServeHTTP(confirmResponse, confirmRequest)
 	if confirmResponse.Code != http.StatusOK {
@@ -729,7 +785,7 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 
 	rescheduleURL := strings.Replace(created.Booking.ManageURL, "/manage?", "/reschedule?", 1)
 	reschedulePage := httptest.NewRecorder()
-	handler.ServeHTTP(reschedulePage, httptest.NewRequest(http.MethodGet, rescheduleURL+"&date=2030-01-07", nil))
+	handler.ServeHTTP(reschedulePage, httptest.NewRequest(http.MethodGet, rescheduleURL+"&date=2027-01-04", nil))
 	if reschedulePage.Code != http.StatusOK {
 		t.Fatalf("reschedule page status = %d, want %d, body %s", reschedulePage.Code, http.StatusOK, reschedulePage.Body.String())
 	}
@@ -738,9 +794,10 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 	}
 
 	form := url.Values{}
-	form.Set("start_at", "2030-01-07T09:30:00+01:00")
+	form.Set("start_at", "2027-01-04T09:30:00+01:00")
 	rescheduleRequest := httptest.NewRequest(http.MethodPost, rescheduleURL, strings.NewReader(form.Encode()))
 	rescheduleRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rescheduleRequest.Header.Set("Origin", "https://meet.example.com")
 	rescheduleResponse := httptest.NewRecorder()
 	handler.ServeHTTP(rescheduleResponse, rescheduleRequest)
 	if rescheduleResponse.Code != http.StatusSeeOther {
@@ -751,8 +808,8 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 	if err != nil {
 		t.Fatalf("LoadBookingByUID after reschedule returned error: %v", err)
 	}
-	if !rescheduled.Start.Equal(time.Date(2030, time.January, 7, 9, 30, 0, 0, time.FixedZone("", 60*60))) {
-		t.Fatalf("rescheduled start = %v, want 2030-01-07 09:30 +0100", rescheduled.Start)
+	if !rescheduled.Start.Equal(time.Date(2027, time.January, 4, 9, 30, 0, 0, time.FixedZone("", 60*60))) {
+		t.Fatalf("rescheduled start = %v, want 2027-01-04 09:30 +0100", rescheduled.Start)
 	}
 	if rescheduled.CustomerNotes != "Keep the notes" || len(rescheduled.Guests) != 1 || rescheduled.Guests[0].Email != "grace@example.com" {
 		t.Fatalf("rescheduled = %#v, want preserved notes and guest", rescheduled)
@@ -763,17 +820,17 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 	processQueuedEmails(t, sender, repo, 9)
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
-	wantSlots := `{"slots":[{"start":"2030-01-07T09:00:00+01:00","end":"2030-01-07T09:30:00+01:00"}]}` + "\n"
+	wantSlots := `{"slots":[{"start":"2027-01-04T09:00:00+01:00","end":"2027-01-04T09:30:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != wantSlots {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), wantSlots)
 	}
 
 	takerBody := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Grace Hopper",
 		"customer_email": "grace@example.com"
 	}`)
@@ -784,7 +841,7 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 	}
 
 	takenForm := url.Values{}
-	takenForm.Set("start_at", "2030-01-07T09:00:00+01:00")
+	takenForm.Set("start_at", "2027-01-04T09:00:00+01:00")
 	takenRequest := httptest.NewRequest(http.MethodPost, rescheduleURL, strings.NewReader(takenForm.Encode()))
 	takenRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	takenResponse := httptest.NewRecorder()
@@ -800,10 +857,10 @@ func TestPublicPageEventRescheduleMovesSlotPreservesFieldsAndRejectsTakenSlot(t 
 		t.Fatalf("booking moved to %v after rejected reschedule, want %v", unchanged.Start, rescheduled.Start)
 	}
 
-	if !messageBodyContains(sender.messages, "ada@example.com", "Starts: Mon, 07 Jan 2030 08:30:00 UTC") {
+	if !messageBodyContains(sender.messages, "ada@example.com", "Starts: Mon, 04 Jan 2027 08:30:00 UTC") {
 		t.Fatalf("customer reschedule notification missing new time: %#v", sender.messages)
 	}
-	if !messageBodyContains(sender.messages, "grace@example.com", "Starts: Mon, 07 Jan 2030 08:30:00 UTC") {
+	if !messageBodyContains(sender.messages, "grace@example.com", "Starts: Mon, 04 Jan 2027 08:30:00 UTC") {
 		t.Fatalf("guest reschedule notification missing new time: %#v", sender.messages)
 	}
 }
@@ -828,7 +885,7 @@ func TestPublicHTMLBookingCancellationFreesSlot(t *testing.T) {
 		t.Fatalf("SaveEventConfig returned error: %v", err)
 	}
 
-	form := strings.NewReader("start_at=2030-01-07T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com")
+	form := strings.NewReader("start_at=2027-01-04T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com")
 	bookRequest := httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/book", form)
 	bookRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	bookResponse := httptest.NewRecorder()
@@ -850,14 +907,14 @@ func TestPublicHTMLBookingCancellationFreesSlot(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/booking-slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/booking-slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
 	if slotsResponse.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("slots Cache-Control = %q, want no-store", slotsResponse.Header().Get("Cache-Control"))
 	}
-	if !strings.Contains(slotsResponse.Body.String(), `value="2030-01-07T09:00:00+01:00"`) {
+	if !strings.Contains(slotsResponse.Body.String(), `value="2027-01-04T09:00:00+01:00"`) {
 		t.Fatalf("slots partial does not show freed 09:00 slot: %s", slotsResponse.Body.String())
 	}
 }
@@ -886,7 +943,7 @@ func TestPaidPublicPageEventBookingLifecycle(t *testing.T) {
 	}
 
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -911,7 +968,7 @@ func TestPaidPublicPageEventBookingLifecycle(t *testing.T) {
 	if created.Booking.UID == "" || created.Booking.Status != booking.BookingStatusPending || created.Booking.PaymentStatus != booking.PaymentStatusPending || created.Booking.CheckoutURL == "" || created.Booking.ManageURL == "" {
 		t.Fatalf("booking response = %#v, want pending payment with checkout_url", created.Booking)
 	}
-	assertPageSlotValue(t, handler, "/pages/sales/events/paid-call/booking-slots?date=2030-01-07", "2030-01-07T09:00:00+01:00", false)
+	assertPageSlotValue(t, handler, "/pages/sales/events/paid-call/booking-slots?date=2027-01-04", "2027-01-04T09:00:00+01:00", false)
 
 	manageURL, err := url.Parse(created.Booking.ManageURL)
 	if err != nil {
@@ -1039,7 +1096,7 @@ func TestPaidPublicPageEventBookingLifecycle(t *testing.T) {
 	if err := repo.SaveEventConfig(expiredConfig); err != nil {
 		t.Fatalf("SaveEventConfig for expired paid event returned error: %v", err)
 	}
-	expiredStart := time.Date(2030, time.January, 7, 9, 30, 0, 0, time.FixedZone("CET", 60*60))
+	expiredStart := time.Date(2027, time.January, 4, 9, 30, 0, 0, time.FixedZone("CET", 60*60))
 	expiredCreatedAt := time.Now().UTC().Add(-2 * time.Minute)
 	if err := repo.SaveBooking(booking.Booking{
 		UID:               "expired_paid_uid",
@@ -1059,7 +1116,7 @@ func TestPaidPublicPageEventBookingLifecycle(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveBooking for expired paid booking returned error: %v", err)
 	}
-	assertPageSlotValue(t, handler, "/pages/sales/events/expired-paid-call/booking-slots?date=2030-01-07", "2030-01-07T09:30:00+01:00", true)
+	assertPageSlotValue(t, handler, "/pages/sales/events/expired-paid-call/booking-slots?date=2027-01-04", "2027-01-04T09:30:00+01:00", true)
 
 	expiredReferencePath := "/bookings/expired_paid_uid/payment-reference?token=expired_manage_token"
 	expiredReferenceRequest := httptest.NewRequest(http.MethodPost, expiredReferencePath, strings.NewReader(referenceForm.Encode()))
@@ -1085,7 +1142,7 @@ func TestPaidPublicPageEventBookingLifecycle(t *testing.T) {
 		t.Fatalf("expired booking = %#v, want expired/pending", expired)
 	}
 
-	cancelledStart := time.Date(2030, time.January, 7, 10, 0, 0, 0, time.FixedZone("CET", 60*60))
+	cancelledStart := time.Date(2027, time.January, 4, 10, 0, 0, 0, time.FixedZone("CET", 60*60))
 	if err := repo.SaveBooking(booking.Booking{
 		UID:               "cancelled_paid_uid",
 		ManageToken:       "cancelled_manage_token",
@@ -1471,7 +1528,7 @@ func TestAdminStatusPageShowsDeploymentHealth(t *testing.T) {
 		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{"Not ready to share", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "24 of 24", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Calendar sync worker", "15m0s", "2026-01-01 12:03", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "automatic sync", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
+	for _, want := range []string{"Application setup incomplete", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "25 of 25", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Calendar sync worker", "15m0s", "2026-01-01 12:03", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "automatic sync", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin status page missing %q: %s", want, body)
 		}
@@ -1547,7 +1604,7 @@ func TestAdminEventConfigCanBeUsedByPublicEventSlots(t *testing.T) {
 			"buffer_before_minutes": 0,
 			"buffer_after_minutes": 0,
 			"min_notice_minutes": 0,
-			"max_future_minutes": 5256000,
+			"max_future_minutes": 525600,
 			"availability": [{"weekday":"Monday","start":"09:00","end":"10:00"}],
 			"exceptions": []
 		}
@@ -1561,12 +1618,12 @@ func TestAdminEventConfigCanBeUsedByPublicEventSlots(t *testing.T) {
 	}
 
 	slotsResponse := httptest.NewRecorder()
-	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2030-01-07", nil))
+	handler.ServeHTTP(slotsResponse, httptest.NewRequest(http.MethodGet, "/events/intro-call/slots?date=2027-01-04", nil))
 	if slotsResponse.Code != http.StatusOK {
 		t.Fatalf("slots status = %d, want %d, body %s", slotsResponse.Code, http.StatusOK, slotsResponse.Body.String())
 	}
 
-	want := `{"slots":[{"start":"2030-01-07T09:00:00+01:00","end":"2030-01-07T09:30:00+01:00"},{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:00:00+01:00","end":"2027-01-04T09:30:00+01:00"},{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if slotsResponse.Body.String() != want {
 		t.Fatalf("slots body = %s, want %s", slotsResponse.Body.String(), want)
 	}
@@ -1858,7 +1915,7 @@ func adminBookingList(t *testing.T, db *sql.DB, handler http.Handler) struct {
 } {
 	t.Helper()
 
-	request := httptest.NewRequest(http.MethodGet, "/admin/bookings?start=2030-01-07T08:00:00Z&end=2030-01-07T10:00:00Z", nil)
+	request := httptest.NewRequest(http.MethodGet, "/admin/bookings?start=2027-01-04T08:00:00Z&end=2027-01-04T10:00:00Z", nil)
 	addAdminSession(t, db, request)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -1889,7 +1946,7 @@ func validPublicEventConfig() booking.EventConfig {
 		Timezone:     "Europe/Warsaw",
 		Duration:     30 * time.Minute,
 		SlotInterval: 30 * time.Minute,
-		MaxFuture:    10 * 365 * 24 * time.Hour,
+		MaxFuture:    booking.MaxBookingHorizon,
 		Availability: []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
 	}
 }
@@ -1906,7 +1963,7 @@ func paidPageEventJSON(slug string, paymentTTLMinutes int) string {
 			"buffer_before_minutes": 0,
 			"buffer_after_minutes": 0,
 			"min_notice_minutes": 0,
-			"max_future_minutes": 5256000,
+			"max_future_minutes": 525600,
 			"paid": true,
 			"price_cents": 5000,
 			"currency": "PLN",

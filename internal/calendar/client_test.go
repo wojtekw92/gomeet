@@ -137,12 +137,18 @@ func TestICalFetcherRejectsLocalhost(t *testing.T) {
 	}
 }
 
-func TestICalFetcherRejectsPrivateIP(t *testing.T) {
+func TestICalFetcherRejectsNonPublicIP(t *testing.T) {
 	tests := []string{
 		"https://127.0.0.1/calendar.ics",
+		"https://100.64.0.1/calendar.ics",
+		"https://198.18.0.1/calendar.ics",
+		"https://203.0.113.1/calendar.ics",
+		"https://224.0.0.1/calendar.ics",
 		"https://[::1]/calendar.ics",
 		"https://[fc00::1]/calendar.ics",
 		"https://[fe80::1]/calendar.ics",
+		"https://[2001:db8::1]/calendar.ics",
+		"https://[ff02::1]/calendar.ics",
 		"https://169.254.169.254/latest/meta-data/",
 	}
 
@@ -160,12 +166,60 @@ func TestICalFetcherRejectsPrivateIP(t *testing.T) {
 	}
 }
 
-func TestICalFetcherRejectsPrivateRedirect(t *testing.T) {
+func TestIsPublicIP(t *testing.T) {
+	tests := []struct {
+		name string
+		ip   string
+		want bool
+	}{
+		{name: "IPv4 unspecified", ip: "0.0.0.0", want: false},
+		{name: "IPv4 private", ip: "10.0.0.1", want: false},
+		{name: "IPv4 CGNAT", ip: "100.64.0.1", want: false},
+		{name: "IPv4 CGNAT upper boundary", ip: "100.127.255.255", want: false},
+		{name: "IPv4 after CGNAT", ip: "100.128.0.1", want: true},
+		{name: "IPv4 loopback", ip: "127.0.0.1", want: false},
+		{name: "IPv4 link-local", ip: "169.254.1.1", want: false},
+		{name: "IPv4 private class B", ip: "172.16.0.1", want: false},
+		{name: "IPv4 protocol assignments", ip: "192.0.0.1", want: false},
+		{name: "IPv4 documentation TEST-NET-1", ip: "192.0.2.1", want: false},
+		{name: "IPv4 private class C", ip: "192.168.1.1", want: false},
+		{name: "IPv4 benchmarking", ip: "198.18.0.1", want: false},
+		{name: "IPv4 documentation TEST-NET-2", ip: "198.51.100.1", want: false},
+		{name: "IPv4 documentation TEST-NET-3", ip: "203.0.113.1", want: false},
+		{name: "IPv4 multicast", ip: "224.0.0.1", want: false},
+		{name: "IPv4 reserved", ip: "240.0.0.1", want: false},
+		{name: "IPv4 public DNS", ip: "8.8.8.8", want: true},
+		{name: "IPv4 public example host", ip: "93.184.216.34", want: true},
+		{name: "IPv6 unspecified", ip: "::", want: false},
+		{name: "IPv6 loopback", ip: "::1", want: false},
+		{name: "IPv6 IPv4-mapped loopback", ip: "::ffff:127.0.0.1", want: false},
+		{name: "IPv6 discard-only", ip: "100::1", want: false},
+		{name: "IPv6 benchmarking", ip: "2001:2::1", want: false},
+		{name: "IPv6 documentation", ip: "2001:db8::1", want: false},
+		{name: "IPv6 documentation 3fff", ip: "3fff::1", want: false},
+		{name: "IPv6 unique-local", ip: "fd00::1", want: false},
+		{name: "IPv6 link-local", ip: "fe80::1", want: false},
+		{name: "IPv6 deprecated site-local", ip: "fec0::1", want: false},
+		{name: "IPv6 multicast", ip: "ff02::1", want: false},
+		{name: "IPv6 public DNS", ip: "2001:4860:4860::8888", want: true},
+		{name: "IPv6 public CDN", ip: "2606:4700:4700::1111", want: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isPublicIP(net.ParseIP(test.ip)); got != test.want {
+				t.Fatalf("isPublicIP(%q) = %v, want %v", test.ip, got, test.want)
+			}
+		})
+	}
+}
+
+func TestICalFetcherRejectsNonPublicRedirect(t *testing.T) {
 	transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusFound,
 			Status:     "302 Found",
-			Header:     http.Header{"Location": []string{"https://127.0.0.1/calendar.ics"}},
+			Header:     http.Header{"Location": []string{"https://100.64.0.1/calendar.ics"}},
 			Body:       io.NopCloser(strings.NewReader("")),
 		}, nil
 	})
@@ -210,7 +264,7 @@ func TestICalFetcherRejectsRedirectChainToPrivateHost(t *testing.T) {
 	}
 }
 
-func TestICalFetcherRejectsPrivateDialTargetAfterRebinding(t *testing.T) {
+func TestICalFetcherRejectsNonPublicDialTargetAfterRebinding(t *testing.T) {
 	oldLookupIPAddr := calendarLookupIPAddr
 	lookupCalls := 0
 	calendarLookupIPAddr = func(ctx context.Context, host string) ([]net.IPAddr, error) {
@@ -221,7 +275,7 @@ func TestICalFetcherRejectsPrivateDialTargetAfterRebinding(t *testing.T) {
 		if lookupCalls == 1 {
 			return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
 		}
-		return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+		return []net.IPAddr{{IP: net.ParseIP("198.18.0.1")}}, nil
 	}
 	t.Cleanup(func() { calendarLookupIPAddr = oldLookupIPAddr })
 
@@ -240,7 +294,7 @@ func TestICalFetcherRejectsPrivateDialTargetAfterRebinding(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 	if dialed {
-		t.Fatal("dialer was called for a blocked private target")
+		t.Fatal("dialer was called for a blocked non-public target")
 	}
 	if lookupCalls != 2 {
 		t.Fatalf("lookupCalls = %d, want 2", lookupCalls)

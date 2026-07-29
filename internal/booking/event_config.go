@@ -7,7 +7,10 @@ import (
 	"unicode/utf8"
 )
 
-const maxEventLocationLength = 500
+const (
+	MaxBookingHorizon      = 365 * 24 * time.Hour
+	maxEventLocationLength = 500
+)
 
 type EventConfig struct {
 	PageSlug               string
@@ -57,10 +60,16 @@ func (c EventConfig) SlotRequest(date, now time.Time) (SlotRequest, error) {
 	if c.BufferBefore < 0 || c.BufferAfter < 0 {
 		return SlotRequest{}, fmt.Errorf("event buffer must not be negative")
 	}
-	if c.MinNotice < 0 || c.MaxFuture < 0 {
+	if c.MinNotice < 0 {
 		return SlotRequest{}, fmt.Errorf("event notice limits must not be negative")
 	}
-	if c.MaxFuture > 0 && c.MaxFuture < c.MinNotice {
+	if c.MaxFuture <= 0 {
+		return SlotRequest{}, fmt.Errorf("event max future must be positive")
+	}
+	if c.MaxFuture > MaxBookingHorizon {
+		return SlotRequest{}, fmt.Errorf("event max future must not exceed 365 days")
+	}
+	if c.MaxFuture < c.MinNotice {
 		return SlotRequest{}, fmt.Errorf("event max future must be after min notice")
 	}
 	if c.Paid {
@@ -91,9 +100,7 @@ func (c EventConfig) SlotRequest(date, now time.Time) (SlotRequest, error) {
 		Availability:   append([]AvailabilityRule{}, c.Availability...),
 		Exceptions:     append([]AvailabilityException{}, c.Exceptions...),
 	}
-	if c.MaxFuture > 0 {
-		req.MaxFutureUntil = now.Add(c.MaxFuture)
-	}
+	req.MaxFutureUntil = now.Add(c.MaxFuture)
 
 	return req, nil
 }

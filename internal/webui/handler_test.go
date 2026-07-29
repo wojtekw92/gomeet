@@ -397,6 +397,31 @@ func TestParseEventFormAcceptsFractionalDayBookingWindow(t *testing.T) {
 	}
 }
 
+func TestHandlerRejectsBookingWindowOutsideOneYearHorizonBeforeSave(t *testing.T) {
+	for _, days := range []string{"0", "-1", "365.0001"} {
+		t.Run(days, func(t *testing.T) {
+			repo := &fakeRepository{}
+			form := validEventForm()
+			form.Set("max_future_days", days)
+			request := httptest.NewRequest(http.MethodPost, "/app/pages/sales/workspace/events", strings.NewReader(form.Encode()))
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			response := httptest.NewRecorder()
+
+			NewHandler(repo).ServeHTTP(response, request)
+
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d, body %s", response.Code, http.StatusBadRequest, response.Body.String())
+			}
+			if !strings.Contains(response.Body.String(), "booking window days must be greater than zero and no more than 365") {
+				t.Fatalf("body missing booking horizon error: %s", response.Body.String())
+			}
+			if len(repo.events) != 0 {
+				t.Fatalf("saved events = %#v, want none", repo.events)
+			}
+		})
+	}
+}
+
 func TestBuildWorkspaceOnboardingChecklistTracksLaunchWork(t *testing.T) {
 	now := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
 	items := BuildWorkspaceOnboardingChecklist("sales", []booking.EventConfig{paidEventConfig()}, []CalendarSource{{Enabled: true, LastSuccessfulSync: "2026-01-12 08:00"}}, []booking.Booking{{Status: booking.BookingStatusConfirmed, PaymentStatus: booking.PaymentStatusPaid, Start: now, End: now.Add(30 * time.Minute)}})
@@ -1511,6 +1536,19 @@ func TestBookingCalendarAjaxPreservesCustomerFields(t *testing.T) {
 	}
 }
 
+func TestBookingCalendarLocalizesSlotsToBrowserTimezone(t *testing.T) {
+	js, err := os.ReadFile("assets/workspace.js")
+	if err != nil {
+		t.Fatalf("read workspace.js: %v", err)
+	}
+	body := string(js)
+	for _, want := range []string{"resolvedOptions().timeZone", "localizeBookingTimes", "data-slot-start", "data-slot-end", "data-booking-timezone"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("workspace.js missing %q timezone behavior: %s", want, body)
+		}
+	}
+}
+
 func TestHandlerCreatesEventConfigAndRedirects(t *testing.T) {
 	repo := &fakeRepository{}
 	handler := NewHandler(repo)
@@ -2284,6 +2322,7 @@ func validEventConfig() booking.EventConfig {
 		Timezone:       "Europe/Warsaw",
 		Duration:       30 * time.Minute,
 		SlotInterval:   30 * time.Minute,
+		MaxFuture:      30 * 24 * time.Hour,
 		Availability:   []booking.AvailabilityRule{{Weekday: time.Monday, Start: "09:00", End: "10:00"}},
 	}
 }

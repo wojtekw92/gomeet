@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -49,6 +50,16 @@ func TestRouterServesHealthCheck(t *testing.T) {
 	if recorder.Body.String() != "ok\n" {
 		t.Fatalf("body = %q, want %q", recorder.Body.String(), "ok\n")
 	}
+	for name, want := range map[string]string{
+		"Referrer-Policy":        "strict-origin",
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+	} {
+		if got := recorder.Header().Get(name); got != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
 }
 
 func TestRouterServesFaviconWithout404(t *testing.T) {
@@ -73,6 +84,30 @@ func TestRouterRootRedirectsToSetupBeforeFirstAdmin(t *testing.T) {
 	}
 	if location := recorder.Header().Get("Location"); location != "/setup" {
 		t.Fatalf("Location = %q, want /setup", location)
+	}
+}
+
+func TestRouterDoesNotMountSetupWhenDisabled(t *testing.T) {
+	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
+	router := NewRouterWithEmailConfig(repo, nil, RouterConfig{HTTPSetupEnabled: false})
+
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(method, "/setup", nil))
+		if recorder.Code != http.StatusNotFound {
+			t.Fatalf("%s /setup status = %d, want %d", method, recorder.Code, http.StatusNotFound)
+		}
+	}
+}
+
+func TestRouterMountsSetupWhenEnabled(t *testing.T) {
+	repo := &recordingBookingRepository{adminCount: 0, adminCountSet: true}
+	recorder := httptest.NewRecorder()
+
+	NewRouterWithEmailConfig(repo, nil, RouterConfig{HTTPSetupEnabled: true}).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/setup", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /setup status = %d, want %d", recorder.Code, http.StatusOK)
 	}
 }
 
@@ -152,6 +187,17 @@ func TestRouterReadyCheckFailsWhenDatabaseUnavailable(t *testing.T) {
 
 func TestRouterReadyCheckFailsWhenMigrationsArePending(t *testing.T) {
 	router := NewRouter(&recordingBookingRepository{migrationCurrent: 19, migrationExpected: 20})
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusServiceUnavailable)
+	}
+}
+
+func TestRouterReadyCheckFailsWhenSchemaIsNewer(t *testing.T) {
+	router := NewRouter(&recordingBookingRepository{migrationCurrent: 21, migrationExpected: 20})
 	recorder := httptest.NewRecorder()
 
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))
@@ -690,7 +736,7 @@ func TestRouterAllowsProtectedPostsFromPublicURLBehindProxy(t *testing.T) {
 			req.Header.Set("Origin", "https://meet.example.com")
 			recorder := httptest.NewRecorder()
 
-			NewRouterWithEmailConfig(tt.repo, nil, RouterConfig{PublicURL: "https://meet.example.com"}).ServeHTTP(recorder, req)
+			NewRouterWithEmailConfig(tt.repo, nil, RouterConfig{PublicURL: "https://meet.example.com", HTTPSetupEnabled: true}).ServeHTTP(recorder, req)
 
 			if recorder.Code != tt.want {
 				t.Fatalf("status = %d, want %d, body %s", recorder.Code, tt.want, recorder.Body.String())
@@ -704,6 +750,20 @@ func TestRouterRejectsForeignOriginWhenPublicURLConfigured(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "http://app.internal/logout", nil)
 	req.Header.Set("Origin", "https://evil.example")
 	req.Header.Set("Referer", "https://meet.example.com/app/pages/default/workspace")
+	req.AddCookie(adminSessionCookie(repo))
+	recorder := httptest.NewRecorder()
+
+	NewRouterWithEmailConfig(repo, nil, RouterConfig{PublicURL: "https://meet.example.com"}).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusForbidden)
+	}
+}
+
+func TestRouterRejectsBackendOriginWhenPublicURLConfigured(t *testing.T) {
+	repo := &recordingBookingRepository{}
+	req := httptest.NewRequest(http.MethodPost, "http://app.internal/logout", nil)
+	req.Header.Set("Origin", "http://app.internal")
 	req.AddCookie(adminSessionCookie(repo))
 	recorder := httptest.NewRecorder()
 
@@ -775,7 +835,7 @@ func TestRouterPublicBookingPostUnaffectedBySameOriginCheck(t *testing.T) {
 	config := publicEventConfig()
 	config.PageSlug = "sales"
 	repo := &recordingBookingRepository{eventConfig: config}
-	body := strings.NewReader("start_at=2030-01-07T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com&customer_phone=%2B48123")
+	body := strings.NewReader("start_at=2027-01-04T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com&customer_phone=%2B48123")
 	req := httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/book", body)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://evil.example")
@@ -821,12 +881,12 @@ func TestRouterKeepsPublicPageSlotsWorking(t *testing.T) {
 	config.PageSlug = "sales"
 	recorder := httptest.NewRecorder()
 
-	NewRouter(&recordingBookingRepository{eventConfig: config}).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2030-01-07", nil))
+	NewRouter(&recordingBookingRepository{eventConfig: config}).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/slots?date=2027-01-04", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusOK, recorder.Body.String())
 	}
-	want := `{"slots":[{"start":"2030-01-07T09:00:00+01:00","end":"2030-01-07T09:30:00+01:00"},{"start":"2030-01-07T09:30:00+01:00","end":"2030-01-07T10:00:00+01:00"}]}` + "\n"
+	want := `{"slots":[{"start":"2027-01-04T09:00:00+01:00","end":"2027-01-04T09:30:00+01:00"},{"start":"2027-01-04T09:30:00+01:00","end":"2027-01-04T10:00:00+01:00"}]}` + "\n"
 	if recorder.Body.String() != want {
 		t.Fatalf("body = %s, want %s", recorder.Body.String(), want)
 	}
@@ -839,7 +899,7 @@ func TestRouterServesPublicBookingPageAndSlotPartial(t *testing.T) {
 	router := NewRouter(repo)
 
 	pageRecorder := httptest.NewRecorder()
-	router.ServeHTTP(pageRecorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?date=2030-01-07", nil))
+	router.ServeHTTP(pageRecorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call?date=2027-01-04", nil))
 	if pageRecorder.Code != http.StatusOK {
 		t.Fatalf("page status = %d, body %s", pageRecorder.Code, pageRecorder.Body.String())
 	}
@@ -848,11 +908,11 @@ func TestRouterServesPublicBookingPageAndSlotPartial(t *testing.T) {
 	}
 
 	partialRecorder := httptest.NewRecorder()
-	router.ServeHTTP(partialRecorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/booking-slots?date=2030-01-07", nil))
+	router.ServeHTTP(partialRecorder, httptest.NewRequest(http.MethodGet, "/pages/sales/events/intro-call/booking-slots?date=2027-01-04", nil))
 	if partialRecorder.Code != http.StatusOK {
 		t.Fatalf("partial status = %d, body %s", partialRecorder.Code, partialRecorder.Body.String())
 	}
-	if strings.Contains(partialRecorder.Body.String(), "<!doctype html>") || !strings.Contains(partialRecorder.Body.String(), "2030-01-07T09:00:00+01:00") {
+	if strings.Contains(partialRecorder.Body.String(), "<!doctype html>") || !strings.Contains(partialRecorder.Body.String(), "2027-01-04T09:00:00+01:00") {
 		t.Fatalf("partial body = %s", partialRecorder.Body.String())
 	}
 }
@@ -862,7 +922,7 @@ func TestRouterPublicBookingFormRedirectsToSuccess(t *testing.T) {
 	config.PageSlug = "sales"
 	repo := &recordingBookingRepository{eventConfig: config}
 	router := NewRouter(repo)
-	body := strings.NewReader("start_at=2030-01-07T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com&customer_phone=%2B48123")
+	body := strings.NewReader("start_at=2027-01-04T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com&customer_phone=%2B48123")
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/book", body)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -919,7 +979,7 @@ func TestRouterKeepsPageEventJSONBookingsWorking(t *testing.T) {
 	config.PaymentTTL = 15 * time.Minute
 	repo := &recordingBookingRepository{eventConfig: config}
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -940,7 +1000,7 @@ func TestRouterUsesPublicURLForPageEventJSONBookingResponse(t *testing.T) {
 	config.PageSlug = "sales"
 	repo := &recordingBookingRepository{eventConfig: config}
 	body := strings.NewReader(`{
-		"start_at": "2030-01-07T09:00:00+01:00",
+		"start_at": "2027-01-04T09:00:00+01:00",
 		"customer_name": "Ada Lovelace",
 		"customer_email": "ada@example.com"
 	}`)
@@ -953,6 +1013,207 @@ func TestRouterUsesPublicURLForPageEventJSONBookingResponse(t *testing.T) {
 	}
 	if !strings.Contains(recorder.Body.String(), `"manage_url":"https://meet.example.com/bookings/`) || !strings.Contains(recorder.Body.String(), `/manage?token=`) {
 		t.Fatalf("body = %s, want absolute manage_url", recorder.Body.String())
+	}
+}
+
+func TestRouterLimitsBookingCreationPerClientAndEvent(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+		wantSuccess int
+	}{
+		{
+			name:        "default page JSON",
+			path:        "/events/intro-call/bookings",
+			contentType: "application/json",
+			body:        eventBookingRequestBody(),
+			wantSuccess: http.StatusCreated,
+		},
+		{
+			name:        "page JSON",
+			path:        "/pages/sales/events/intro-call/bookings",
+			contentType: "application/json",
+			body:        eventBookingRequestBody(),
+			wantSuccess: http.StatusCreated,
+		},
+		{
+			name:        "public form",
+			path:        "/pages/sales/events/intro-call/book",
+			contentType: "application/x-www-form-urlencoded",
+			body:        "start_at=2027-01-04T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com",
+			wantSuccess: http.StatusSeeOther,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := publicEventConfig()
+			if strings.HasPrefix(tt.path, "/pages/") {
+				config.PageSlug = "sales"
+			}
+			repo := &recordingBookingRepository{eventConfig: config}
+			router := NewRouter(repo)
+
+			for i := 0; i < 5; i++ {
+				recorder := serveRequest(t, router, http.MethodPost, tt.path, tt.contentType, tt.body, "192.0.2.10:1234", "")
+				if recorder.Code != tt.wantSuccess {
+					t.Fatalf("request %d status = %d, want %d, body %s", i+1, recorder.Code, tt.wantSuccess, recorder.Body.String())
+				}
+			}
+
+			recorder := serveRequest(t, router, http.MethodPost, tt.path, tt.contentType, tt.body, "192.0.2.10:1234", "")
+			assertJSONError(t, recorder, http.StatusTooManyRequests, "rate_limited", "too many requests")
+			if len(repo.saved) != 5 {
+				t.Fatalf("saved bookings = %d, want 5", len(repo.saved))
+			}
+		})
+	}
+}
+
+func TestRouterSharesPageBookingQuotaAcrossHTMLAndJSON(t *testing.T) {
+	config := publicEventConfig()
+	config.PageSlug = "sales"
+	repo := &recordingBookingRepository{eventConfig: config}
+	router := NewRouter(repo)
+
+	for i := 0; i < 4; i++ {
+		recorder := serveRequest(t, router, http.MethodPost, "/pages/sales/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "192.0.2.10:1234", "")
+		if recorder.Code != http.StatusCreated {
+			t.Fatalf("JSON request %d status = %d, want %d, body %s", i+1, recorder.Code, http.StatusCreated, recorder.Body.String())
+		}
+	}
+	form := "start_at=2027-01-04T09%3A00%3A00%2B01%3A00&customer_name=Ada+Lovelace&customer_email=ada%40example.com"
+	if recorder := serveRequest(t, router, http.MethodPost, "/pages/sales/events/intro-call/book", "application/x-www-form-urlencoded", form, "192.0.2.10:1234", ""); recorder.Code != http.StatusSeeOther {
+		t.Fatalf("form status = %d, want %d, body %s", recorder.Code, http.StatusSeeOther, recorder.Body.String())
+	}
+
+	recorder := serveRequest(t, router, http.MethodPost, "/pages/sales/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "192.0.2.10:1234", "")
+	assertJSONError(t, recorder, http.StatusTooManyRequests, "rate_limited", "too many requests")
+}
+
+func TestRouterGETTrafficDoesNotConsumeBookingQuota(t *testing.T) {
+	config := publicEventConfig()
+	config.PageSlug = "sales"
+	repo := &recordingBookingRepository{eventConfig: config}
+	router := NewRouter(repo)
+
+	for i := 0; i < 120; i++ {
+		recorder := serveRequest(t, router, http.MethodGet, "/pages/sales/events/intro-call/slots?date=2027-01-04", "", "", "192.0.2.10:1234", "")
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET request %d status = %d, want %d, body %s", i+1, recorder.Code, http.StatusOK, recorder.Body.String())
+		}
+	}
+
+	for i := 0; i < 5; i++ {
+		recorder := serveRequest(t, router, http.MethodPost, "/pages/sales/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "192.0.2.10:1234", "")
+		if recorder.Code != http.StatusCreated {
+			t.Fatalf("booking request %d status = %d, want %d, body %s", i+1, recorder.Code, http.StatusCreated, recorder.Body.String())
+		}
+	}
+}
+
+func TestRouterSeparatesForwardedClientsBehindTrustedProxy(t *testing.T) {
+	config := publicEventConfig()
+	repo := &recordingBookingRepository{eventConfig: config}
+	router := NewRouterWithEmailConfig(repo, nil, RouterConfig{TrustedProxyCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+
+	for _, client := range []string{"198.51.100.1", "198.51.100.2"} {
+		for i := 0; i < 5; i++ {
+			recorder := serveRequest(t, router, http.MethodPost, "/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "10.0.0.2:1234", client)
+			if recorder.Code != http.StatusCreated {
+				t.Fatalf("client %s request %d status = %d, want %d, body %s", client, i+1, recorder.Code, http.StatusCreated, recorder.Body.String())
+			}
+		}
+		recorder := serveRequest(t, router, http.MethodPost, "/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "10.0.0.2:1234", client)
+		if recorder.Code != http.StatusTooManyRequests {
+			t.Fatalf("client %s over-limit status = %d, want %d", client, recorder.Code, http.StatusTooManyRequests)
+		}
+	}
+}
+
+func TestRouterIgnoresForwardedForFromUntrustedPeer(t *testing.T) {
+	repo := &recordingBookingRepository{eventConfig: publicEventConfig()}
+	router := NewRouterWithEmailConfig(repo, nil, RouterConfig{TrustedProxyCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+
+	for i := 0; i < 5; i++ {
+		recorder := serveRequest(t, router, http.MethodPost, "/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "203.0.113.9:1234", "198.51.100."+string(rune('1'+i)))
+		if recorder.Code != http.StatusCreated {
+			t.Fatalf("request %d status = %d, want %d, body %s", i+1, recorder.Code, http.StatusCreated, recorder.Body.String())
+		}
+	}
+	recorder := serveRequest(t, router, http.MethodPost, "/events/intro-call/bookings", "application/json", eventBookingRequestBody(), "203.0.113.9:1234", "198.51.100.99")
+	if recorder.Code != http.StatusTooManyRequests {
+		t.Fatalf("spoofed request status = %d, want %d", recorder.Code, http.StatusTooManyRequests)
+	}
+}
+
+func TestRouterRejectsOversizedStateChangingBodiesBeforeSideEffects(t *testing.T) {
+	tests := []struct {
+		name                string
+		path                string
+		contentType         string
+		assertNoSideEffects func(*testing.T, *recordingBookingRepository)
+	}{
+		{
+			name:        "public booking",
+			path:        "/pages/sales/events/intro-call/book",
+			contentType: "application/x-www-form-urlencoded",
+			assertNoSideEffects: func(t *testing.T, repo *recordingBookingRepository) {
+				t.Helper()
+				if len(repo.saved) != 0 {
+					t.Fatalf("saved bookings = %d, want 0", len(repo.saved))
+				}
+			},
+		},
+		{
+			name:        "login",
+			path:        "/login",
+			contentType: "application/x-www-form-urlencoded",
+			assertNoSideEffects: func(t *testing.T, repo *recordingBookingRepository) {
+				t.Helper()
+				if len(repo.sessions) != 0 {
+					t.Fatalf("sessions = %d, want 0", len(repo.sessions))
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := publicEventConfig()
+			config.PageSlug = "sales"
+			repo := &recordingBookingRepository{eventConfig: config}
+			router := NewRouter(repo)
+			recorder := serveRequest(t, router, http.MethodPost, tt.path, tt.contentType, strings.Repeat("x", maxRequestBodyBytes+1), "192.0.2.10:1234", "")
+
+			if recorder.Code != http.StatusRequestEntityTooLarge {
+				t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusRequestEntityTooLarge, recorder.Body.String())
+			}
+			tt.assertNoSideEffects(t, repo)
+		})
+	}
+}
+
+func TestRouterRejectsOversizedChunkedBody(t *testing.T) {
+	config := publicEventConfig()
+	config.PageSlug = "sales"
+	repo := &recordingBookingRepository{eventConfig: config}
+	router := NewRouter(repo)
+	req := httptest.NewRequest(http.MethodPost, "/pages/sales/events/intro-call/book", strings.NewReader(strings.Repeat("x", maxRequestBodyBytes+1)))
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d, body %s", recorder.Code, http.StatusRequestEntityTooLarge, recorder.Body.String())
+	}
+	if len(repo.saved) != 0 {
+		t.Fatalf("saved bookings = %d, want 0", len(repo.saved))
 	}
 }
 
@@ -985,4 +1246,27 @@ func validBookingJSON(extra string) string {
 			{"weekday": "Monday", "start": "09:00", "end": "10:00"}
 		]
 	}`
+}
+
+func eventBookingRequestBody() string {
+	return `{
+		"start_at": "2027-01-04T09:00:00+01:00",
+		"customer_name": "Ada Lovelace",
+		"customer_email": "ada@example.com"
+	}`
+}
+
+func serveRequest(t *testing.T, handler http.Handler, method, path, contentType, body, remoteAddr, forwardedFor string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.RemoteAddr = remoteAddr
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	return recorder
 }

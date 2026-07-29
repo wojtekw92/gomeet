@@ -101,6 +101,22 @@ func (r BookingRepository) MarkEmailDeliveryFailed(id int64, errorText string, a
 	return r.markEmailDeliveryAttempt(id, email.DeliveryStatusFailed, errorText, time.Time{}, attemptedAt)
 }
 
+func (r BookingRepository) ReleaseEmailDelivery(id int64) error {
+	_, err := r.db.Exec(
+		`UPDATE email_deliveries
+		SET status = ?, error = '', last_attempt_at = NULL, next_attempt_at = NULL
+		WHERE id = ? AND status = ?`,
+		email.DeliveryStatusPending,
+		id,
+		email.DeliveryStatusInProgress,
+	)
+	if err != nil {
+		return fmt.Errorf("release email delivery: %w", err)
+	}
+
+	return nil
+}
+
 func (r BookingRepository) markEmailDeliveryAttempt(id int64, status, errorText string, nextAttemptAt, attemptedAt time.Time) error {
 	if attemptedAt.IsZero() {
 		attemptedAt = time.Now().UTC()

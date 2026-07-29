@@ -21,6 +21,7 @@ By default the server listens on `:8080` and stores data in `gomeet.db`.
 Optional app and Docker Compose environment variables:
 
 ```bash
+GOMEET_ENV=development # development (default) or production
 GOMEET_ADDR=:8080
 GOMEET_DB_PATH=gomeet.db
 GOMEET_HTTP_PORT=8080 # Docker Compose host port; app still listens on GOMEET_ADDR inside the container
@@ -28,17 +29,19 @@ GOMEET_VERSION=development # Docker build metadata shown on /admin/status
 GOMEET_COMMIT=unknown
 GOMEET_PUBLIC_URL=https://meet.example.com # absolute base URL used in email links
 GOMEET_SECURE_COOKIES=true # set when serving through HTTPS
-GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL=1m # set 0s to disable the background expiry worker
-GOMEET_EMAIL_WORKER_DISABLED=false # set true to disable queued email retries
+GOMEET_HTTP_SETUP_ENABLED=true # defaults true in development and false in production; production rejects true
+GOMEET_TRUSTED_PROXY_CIDRS=127.0.0.1/32 # comma-separated immediate reverse proxy CIDRs; required in production
+GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL=1m # 0s disables the worker in development; production requires a positive value
+GOMEET_EMAIL_WORKER_DISABLED=false # production requires the queued email worker
 GOMEET_EMAIL_WORKER_INTERVAL=30s
-GOMEET_EMAIL_WORKER_BATCH_SIZE=10
+GOMEET_EMAIL_WORKER_BATCH_SIZE=10 # valid range: 1-100
 GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m
 GOMEET_CALENDAR_SYNC_INTERVAL=15m # set 0s to disable automatic calendar sync
 ```
 
 `GOMEET_PUBLIC_URL` is optional for local development. Set it in production so booking manage/cancel links and guest decline links in emails are absolute URLs.
 
-Email delivery uses a no-op sender by default. For a real beta, configure SMTP before sharing booking links so invitees receive confirmation, manage, cancellation, reschedule, guest, and payment emails. Set all SMTP variables; partial SMTP configuration is rejected at startup:
+Email delivery uses a no-op sender in development when SMTP is omitted. Production requires SMTP before startup. Host, port, and from are required; username and password are optional but must be supplied together:
 
 ```bash
 GOMEET_SMTP_HOST=smtp.example.com
@@ -46,7 +49,10 @@ GOMEET_SMTP_PORT=587
 GOMEET_SMTP_USERNAME=user
 GOMEET_SMTP_PASSWORD=secret
 GOMEET_SMTP_FROM='GoMeet <noreply@example.com>'
+GOMEET_SMTP_REQUIRE_TLS=false # defaults false in development and true in production; production rejects false
 ```
+
+Boolean environment variables accept only `true` or `false`. Browser setup defaults to enabled in development and disabled in production. Required SMTP STARTTLS defaults to disabled in development for local relays and enabled in production. Production rejects browser setup or plaintext SMTP delivery, and also requires an HTTPS `GOMEET_PUBLIC_URL`, secure cookies, at least one valid `GOMEET_TRUSTED_PROXY_CIDRS` entry, an enabled email worker with a positive interval, and a positive pending paid booking expiry interval.
 
 The email worker sends queued messages through SMTP with a bounded 30 second timeout and honors context deadlines where practical, so a stalled SMTP server fails for retry instead of blocking indefinitely.
 
@@ -55,13 +61,16 @@ The email worker sends queued messages through SMTP with a bounded 30 second tim
 - For day-to-day beta operations, use `docs/OPERATOR_GUIDE.md` for the concise guide to first admin setup, event creation, sharing links, free and manual paid bookings, calendar sync, email/status checks, backups, and limitations.
 - See `docs/PRODUCTION.md` for practical operator notes, including systemd deployment, HTTPS reverse proxy setup, SQLite backup/restore, SMTP troubleshooting, and runbooks.
 - See `CONTEXT.md` for the current implementation boundaries, architecture, operational assumptions, and verification commands.
+- Set `GOMEET_ENV=production`; unknown values are rejected at startup.
+- Before exposing the service through a reverse proxy or publishing its DNS, bootstrap the first admin with `gomeet bootstrap-admin`; production does not serve `/setup`.
 - Set `GOMEET_PUBLIC_URL` to the public HTTPS origin, for example `https://meet.example.com`, so email links point at the real site.
 - Run GoMeet behind an HTTPS reverse proxy and set `GOMEET_SECURE_COOKIES=true`; do not expose plain HTTP directly to users.
+- Set `GOMEET_TRUSTED_PROXY_CIDRS` to the exact address/CIDR of each immediate reverse proxy peer. GoMeet accepts `X-Forwarded-For` only from those peers.
 - Treat `GOMEET_PUBLIC_URL` as the single canonical origin for one instance. Redirect domain aliases at the proxy; per-workspace custom domains are not supported.
-- Configure all SMTP variables before relying on booking, cancellation, guest, or payment notifications.
-- Keep the pending paid booking expiry worker enabled unless you have an operational reason to disable it. `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL` defaults to `1m`; set it to `0s` to disable the background worker.
+- Configure SMTP host, port, and from before relying on booking, cancellation, guest, or payment notifications. Supply username and password together when authentication is required, and keep `GOMEET_SMTP_REQUIRE_TLS=true` in production.
+- Keep the pending paid booking expiry worker enabled. `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL` defaults to `1m` and must be positive in production.
 - Back up the SQLite database together with its `-wal` and `-shm` files, or use SQLite's online backup flow while the app is running.
-- Keep Cloudflare or another edge proxy/WAF in front of the service for bot protection and origin shielding. Configure authoritative per-client rate limits there because, behind a reverse proxy, GoMeet's in-process limiter sees the proxy `RemoteAddr` rather than each client.
+- Keep Cloudflare or another edge proxy/WAF in front of the service for bot protection, authoritative rate limits, and origin shielding. GoMeet's in-process limiter provides a second layer using trusted forwarded client addresses.
 - Treat booking manage/cancel/reschedule URLs and guest decline URLs as bearer-token links. Anyone with the link can use that action, so only send them over trusted email and HTTPS.
 - Define and publish a short beta personal-data retention period, collect only needed fields, handle deletion requests manually, and expire affected backups on the same documented schedule; GoMeet does not automate retention or deletion.
 - Paid bookings currently use the manual provider only. Payment is not verified automatically; an authenticated admin must confirm payment before the booking becomes paid/confirmed.
@@ -75,8 +84,8 @@ Release checklist:
 - Run `go test ./...`.
 - Run the HTTP E2E smoke test: `go test ./internal/e2e -run TestPackage2HTTPSmoke -count=1`.
 - Run syntax checks: `sh -n scripts/docker-smoke.sh` and `node --check scripts/browser-smoke.mjs`.
-- Run the optional htmx/Alpine browser smoke when Chrome is available: `node scripts/browser-smoke.mjs`. If Chrome is unavailable, use `docs/BROWSER_SMOKE.md` manually.
-- Run a Docker smoke with `scripts/docker-smoke.sh`.
+- Run the optional htmx/Alpine browser smoke when Chrome is available: `GOMEET_ENV=development node scripts/browser-smoke.mjs`. If Chrome is unavailable, use `docs/BROWSER_SMOKE.md` manually.
+- Run a Docker smoke with `GOMEET_ENV=development scripts/docker-smoke.sh`.
 - Verify the paid booking flow, including manual payment instructions and authenticated admin payment confirmation.
 - Verify pending paid booking expiry releases the held slot.
 - Verify SQLite backup and restore for the target deployment path.
@@ -91,7 +100,7 @@ Known limitations:
 - Calendar sync uses private iCal URLs rather than live OAuth calendar integration. Enabled sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL` (`15m` by default), with manual Sync now controls for immediate verification. It expands a bounded recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports worker health and sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default).
 - There is no Playwright/Selenium/Cypress suite; use the dependency-free Chrome smoke runner when Chrome is available, or the manual checklist in `docs/BROWSER_SMOKE.md`.
 
-Create the first admin either in the browser at `/setup` or from the CLI. Generate a unique strong password with a password manager, replace the placeholder, and do not use it literally:
+In development, create the first admin either in the browser at `/setup` or from the CLI. In production, run the CLI command before proxy or DNS exposure because `/setup` is disabled. Generate a unique strong password with a password manager, replace the placeholder, and do not use it literally:
 
 ```bash
 go run ./cmd/gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'
@@ -354,7 +363,7 @@ status: pending | confirmed | cancelled | expired
 payment_status: none | pending | paid | failed | refunded
 ```
 
-Confirmed bookings and pending bookings with a future `expires_at` block the host's schedule. Cancelled and expired bookings do not block slots. Expired pending payment holds are marked `expired` by the background worker. `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL` controls the worker interval, defaults to `1m`, and accepts Go duration values such as `30s` or `5m`; set it to `0s` to disable the worker. Relevant list/detail/confirmation paths also expire stale pending holds opportunistically as a backup.
+Confirmed bookings and pending bookings with a future `expires_at` block the host's schedule. Cancelled and expired bookings do not block slots. Expired pending payment holds are marked `expired` by the background worker. `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL` controls the worker interval, defaults to `1m`, and accepts Go duration values such as `30s` or `5m`; production requires a positive value, while `0s` disables the worker in development. Relevant list/detail/confirmation paths also expire stale pending holds opportunistically as a backup.
 
 The email worker stores queued deliveries and retries transient failures. Delivery is at-least-once: if SMTP accepts a message but GoMeet fails before marking the row `sent`, the stale row can be retried and the recipient may receive a duplicate. `GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT` controls when a delivery left `in_progress` by a crashed worker can be claimed again, defaults to `15m`, and accepts Go duration values such as `2m` or `30s`. `/admin/status` shows queue counts and the last sent and failed email results by kind and recipient.
 
@@ -372,7 +381,9 @@ API validation and persistence errors use a JSON envelope:
 {"error":{"code":"invalid_request","message":"...","status":400}}
 ```
 
-Public booking/slot routes and admin routes have an in-process fixed-window rate limit. Behind a reverse proxy it sees the proxy `RemoteAddr`, so enforce authoritative per-client rate limits at Cloudflare or another HTTPS edge proxy together with WAF, bot, and origin protection.
+Public booking/slot routes and admin routes have an in-process fixed-window rate limit. Booking creation through the public form and JSON endpoints shares a separate limit of 5 attempts per client and event path per hour; GET/page traffic does not consume that quota. Limiter entries expire and the in-memory key set is capped at 10,000. State-changing request bodies are limited to 64 KiB.
+
+Set `GOMEET_TRUSTED_PROXY_CIDRS` to comma-separated CIDRs for the immediate reverse proxy peers. Only a trusted immediate peer can supply `X-Forwarded-For`; GoMeet scans that chain right-to-left, ignores malformed entries, and uses the first untrusted address. Requests from untrusted peers are always keyed from `RemoteAddr`, so they cannot spoof client identity with forwarding headers. Edge/WAF limits should still be treated as authoritative.
 
 Run tests:
 

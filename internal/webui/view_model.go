@@ -350,6 +350,7 @@ type SlotSelector struct {
 
 type SlotOption struct {
 	StartAt  string
+	EndAt    string
 	Label    string
 	EndLabel string
 }
@@ -1292,6 +1293,10 @@ func NewEventForm(config booking.EventConfig) EventForm {
 			End:     rule.End,
 		})
 	}
+	maxFuture := config.MaxFuture
+	if maxFuture == 0 {
+		maxFuture = booking.MaxBookingHorizon
+	}
 
 	return EventForm{
 		Slug:                config.Slug,
@@ -1307,8 +1312,8 @@ func NewEventForm(config booking.EventConfig) EventForm {
 		BufferBeforeMinutes: minutesText(config.BufferBefore),
 		BufferAfterMinutes:  minutesText(config.BufferAfter),
 		MinNoticeMinutes:    minutesText(config.MinNotice),
-		MaxFutureMinutes:    minutesText(config.MaxFuture),
-		MaxFutureDays:       daysText(config.MaxFuture),
+		MaxFutureMinutes:    minutesText(maxFuture),
+		MaxFutureDays:       daysText(maxFuture),
 		Paid:                config.Paid,
 		PriceCents:          intText(config.PriceCents),
 		Currency:            config.Currency,
@@ -1790,6 +1795,7 @@ func buildSlotSelector(slotRequest booking.SlotRequest, date time.Time) (SlotSel
 	for _, slot := range slots {
 		selector.Slots = append(selector.Slots, SlotOption{
 			StartAt:  slot.Start.Format(time.RFC3339),
+			EndAt:    slot.End.Format(time.RFC3339),
 			Label:    slot.Start.In(slotRequest.Timezone).Format("15:04"),
 			EndLabel: slot.End.In(slotRequest.Timezone).Format("15:04"),
 		})

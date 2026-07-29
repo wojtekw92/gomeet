@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,16 +15,34 @@ func (r BookingRepository) BootstrapAdmin(email, name, passwordHash string) (aut
 	if strings.TrimSpace(email) == "" || strings.TrimSpace(name) == "" || strings.TrimSpace(passwordHash) == "" {
 		return auth.CurrentUser{}, fmt.Errorf("email, name, and password hash are required")
 	}
-	count, err := r.AdminCount()
+
+	ctx := context.Background()
+	conn, err := r.db.Conn(ctx)
 	if err != nil {
-		return auth.CurrentUser{}, err
+		return auth.CurrentUser{}, fmt.Errorf("open bootstrap admin connection: %w", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return auth.CurrentUser{}, fmt.Errorf("begin bootstrap admin transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			conn.ExecContext(ctx, `ROLLBACK`)
+		}
+	}()
+
+	var count int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1 AND password_hash <> ''`).Scan(&count); err != nil {
+		return auth.CurrentUser{}, fmt.Errorf("count bootstrap admins: %w", err)
 	}
 	if count > 0 {
 		return auth.CurrentUser{}, fmt.Errorf("admin already exists")
 	}
 	now := formatTime(time.Now().UTC())
 	uid := strings.ToLower(strings.TrimSpace(email))
-	result, err := r.db.Exec(`INSERT INTO users (uid, email, name, password_hash, is_admin, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)`, uid, strings.TrimSpace(email), strings.TrimSpace(name), passwordHash, now, now)
+	result, err := conn.ExecContext(ctx, `INSERT INTO users (uid, email, name, password_hash, is_admin, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)`, uid, strings.TrimSpace(email), strings.TrimSpace(name), passwordHash, now, now)
 	if err != nil {
 		return auth.CurrentUser{}, fmt.Errorf("bootstrap admin: %w", err)
 	}
@@ -31,6 +50,10 @@ func (r BookingRepository) BootstrapAdmin(email, name, passwordHash string) (aut
 	if err != nil {
 		return auth.CurrentUser{}, fmt.Errorf("load bootstrap admin id: %w", err)
 	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return auth.CurrentUser{}, fmt.Errorf("commit bootstrap admin transaction: %w", err)
+	}
+	committed = true
 	return auth.CurrentUser{ID: id, UID: uid, Email: strings.TrimSpace(email), Name: strings.TrimSpace(name), IsAdmin: true, PasswordHash: passwordHash}, nil
 }
 

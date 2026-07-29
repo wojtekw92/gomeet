@@ -4,10 +4,10 @@ This guide is for day-to-day beta operation. It is separate from the longer prod
 
 ## First Admin
 
-Create the first admin before sharing any booking links:
+Create the first admin before sharing any booking links. For production, do this from the CLI before enabling reverse-proxy or DNS exposure because `/setup` is disabled:
 
-1. Open `/setup` in the browser and create the admin account.
-2. Or generate a unique strong password with a password manager and run `gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'` from the deployed environment. Do not use the placeholder literally.
+1. Generate a unique strong password with a password manager and run `gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'` from the deployed environment. Do not use the placeholder literally.
+2. In development only, you may instead open `/setup` in the browser and create the admin account.
 3. After one admin exists, `/setup` is disabled. Sign in at `/login`.
 
 To reset an existing admin password, generate a new unique password and run `gomeet reset-password -email EMAIL -password PASSWORD` from a trusted operator shell. Command-line arguments may be recorded in shell history or visible to local processes.
@@ -32,7 +32,7 @@ Use the workspace UI rather than public pages:
 
 1. Sign in and open `/app/pages/default/workspace`, or the target page workspace.
 2. Create or edit the event from the event controls.
-3. Set name, timezone, duration, slot interval, notice window, future booking window, availability, and exceptions.
+3. Set name, timezone, duration, slot interval, notice window, future booking window, availability, and exceptions. The public booking window must be greater than zero and cannot exceed 365 days.
 4. For paid events, enable paid booking, set price, currency, payment instructions, and payment hold TTL.
 5. Use the availability preview before sharing the link.
 
@@ -89,7 +89,7 @@ Enabled calendar sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL
 4. Click `Sync now` to verify a new source immediately.
 5. Check source status, last sync, last successful sync, last failed sync, and imported busy windows.
 
-The background worker syncs once during startup and then on the configured interval. Manual Sync now remains available for troubleshooting.
+The background worker syncs once during startup and then on the configured interval. Automatic and manual sync import conflicts one year ahead, matching the maximum public booking window. Manual Sync now remains available for troubleshooting.
 
 ## Check Failed Emails And Status
 
@@ -138,5 +138,5 @@ GoMeet does not automatically delete beta personal data. Collect only what is ne
 - Calendar sync supports a bounded iCal recurrence subset; unsupported RRULE parts fail sync with a clear error.
 - Email delivery is at-least-once, not exactly-once; retries can produce duplicates.
 - Booking manage, cancel, reschedule, and guest decline URLs are bearer-token links. Anyone with the link can use that action.
-- Public and admin routes have an in-process fixed-window limit, but behind a reverse proxy it sees the proxy `RemoteAddr`, not each client. Configure authoritative per-client rate limits at the HTTPS edge alongside WAF or bot protection.
+- Public and admin routes have bounded in-process fixed-window limits. Configure `GOMEET_TRUSTED_PROXY_CIDRS` for the immediate proxy so clients are separated safely; keep authoritative rate limits at the HTTPS edge alongside WAF or bot protection. Public booking creation is limited to 5 attempts per client/event/hour.
 - There is no full browser automation suite; use the smoke docs and manual checks before sharing beta links.

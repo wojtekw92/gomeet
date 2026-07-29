@@ -9,18 +9,23 @@ Docker Compose is the supported container deployment path. It builds the app ima
 Prepare configuration:
 
 ```bash
-cp .env.example .env
+install -m 0600 .env.example .env
 $EDITOR .env
 ```
+
+The `.env` file contains SMTP credentials. Keep it owned by the deployment operator and mode `0600`; do not create it with a permissive default umask or commit it.
 
 Minimum production values:
 
 ```env
+GOMEET_ENV=production
 GOMEET_ADDR=:8080
 GOMEET_DB_PATH=/data/gomeet.db
 GOMEET_HTTP_PORT=8080
 GOMEET_PUBLIC_URL=https://meet.example.com
 GOMEET_SECURE_COOKIES=true
+GOMEET_HTTP_SETUP_ENABLED=false
+GOMEET_TRUSTED_PROXY_CIDRS=172.18.0.1/32
 GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL=1m
 GOMEET_EMAIL_WORKER_DISABLED=false
 GOMEET_EMAIL_WORKER_INTERVAL=30s
@@ -28,14 +33,27 @@ GOMEET_EMAIL_WORKER_BATCH_SIZE=10
 GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m
 GOMEET_CALENDAR_SYNC_INTERVAL=15m
 GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD=24h
+
+GOMEET_SMTP_HOST=smtp.example.com
+GOMEET_SMTP_PORT=587
+GOMEET_SMTP_USERNAME=user
+GOMEET_SMTP_PASSWORD=secret
+GOMEET_SMTP_FROM="GoMeet <noreply@example.com>"
+GOMEET_SMTP_REQUIRE_TLS=true
 ```
 
-Start and verify:
+Production startup rejects enabled browser setup, disabled SMTP STARTTLS, a non-HTTPS or non-origin `GOMEET_PUBLIC_URL`, insecure cookies, an empty or invalid `GOMEET_TRUSTED_PROXY_CIDRS`, missing SMTP, a disabled or non-positive email worker interval, and a non-positive paid booking expiry interval. Boolean settings accept only `true` or `false`. SMTP username and password are optional for unauthenticated servers, but must be supplied together when used. `GOMEET_EMAIL_WORKER_BATCH_SIZE` must be between `1` and `100`.
+
+`GOMEET_TRUSTED_PROXY_CIDRS` is a comma-separated list for immediate reverse proxy peers, not arbitrary client networks. Replace the example with the exact Docker bridge gateway `/32`, proxy container address/CIDR, or other private proxy-network CIDR used by the deployment. Trusting a broader network allows any host on that network to supply forwarding headers.
+
+Build the image and bootstrap the first admin before configuring the public reverse proxy or publishing DNS. `docker compose run` does not publish the service port:
 
 ```bash
-docker compose up -d --build
+docker compose build
+docker compose run --rm gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'
+docker compose up -d
 docker compose ps
-curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/readyz
 ```
 
 `compose.yaml` passes the app settings above into the container and publishes `127.0.0.1:${GOMEET_HTTP_PORT:-8080}:8080`. Leave `GOMEET_HTTP_PORT` unset for the default local port, or set it only when you need a different host port for smoke testing or local reverse-proxy layouts.
@@ -43,26 +61,47 @@ curl http://127.0.0.1:8080/healthz
 The lightweight Docker release smoke gate is:
 
 ```bash
-scripts/docker-smoke.sh
+GOMEET_ENV=development scripts/docker-smoke.sh
 ```
 
 It uses an isolated Compose project and named volume, maps host port `18080` by default, waits for the Compose healthcheck to become `healthy`, verifies `/healthz` and `/readyz`, and checks that `/data/gomeet.db` exists. It then bootstraps the first admin, creates an event, books a public slot, verifies the success/manage pages and that the slot is no longer offered, creates a paid hold, submits a payment reference, confirms payment through the authenticated workspace admin path, and verifies customer/host notifications are queued. SMTP is intentionally absent in this isolated smoke, so the worker remains disabled and queued messages are preserved rather than falsely marked sent. It restarts the service and verifies both the database-backed workflow state and a marker file in `/data` survived. The script removes the isolated project volume on exit and prints Compose status/logs on failure.
 
+By default the standalone smoke builds locally through Compose. To test an already-built candidate without rebuilding, supply its tag and immutable local image ID explicitly:
+
+```bash
+GOMEET_SMOKE_PREBUILT_IMAGE=1 \
+GOMEET_IMAGE=gomeet:release-candidate-example \
+GOMEET_SMOKE_EXPECTED_IMAGE_ID=sha256:<image-id> \
+scripts/docker-smoke.sh
+```
+
+Prebuilt mode requires all three variables, passes `--no-build` to Compose, verifies the tag still resolves to the expected ID before container creation, and verifies the running service container image ID after initial startup and restart. `scripts/collect-release-evidence.sh --docker` supplies these values automatically for its uniquely tagged candidate.
+
 For release backup/restore evidence on the Compose deployment path, run:
 
 ```bash
-scripts/docker-smoke.sh --backup-restore
+GOMEET_ENV=development scripts/docker-smoke.sh --backup-restore
 ```
 
-This mode uses the same isolated project and volume, creates a SQLite online backup from the running container, restores it back into that test volume, then verifies `/healthz`, `/readyz`, `/data/gomeet.db`, the marker file, and the smoke-created booking/admin data after restore. Set `GOMEET_SMOKE_ARTIFACT_DIR=.release-artifacts/<name>` if you want to keep the generated `gomeet-smoke-backup.db` evidence artifact; `.release-artifacts/` and SQLite database files are ignored by Git.
-
-Create the first admin at `/setup` or with the CLI. Generate a unique strong password with a password manager, replace the placeholder below, and do not use the placeholder literally:
-
-```bash
-docker compose exec gomeet gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'
-```
+This mode uses an isolated Compose project and volume, creates a SQLite online backup from the running container, exports it to the host, records and verifies its SHA-256, removes the in-volume backup source, and deletes only that isolated project's containers and volume. It then creates a fresh replacement project volume, imports the exported host artifact, runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check` before boot, and verifies `/healthz`, `/readyz`, `/data/gomeet.db`, and the smoke-created booking/admin data after restore. In prebuilt mode, the restore helpers recheck `GOMEET_IMAGE` against the expected ID and the restored service boot must report that same image ID. Set `GOMEET_SMOKE_ARTIFACT_DIR=.release-artifacts/<name>` to keep `gomeet-smoke-backup.db` and `gomeet-smoke-backup.db.sha256`; `.release-artifacts/` and SQLite database files are ignored by Git.
 
 The compose file publishes only on `127.0.0.1`, so GoMeet is not exposed directly on all interfaces. Keep it behind an HTTPS reverse proxy.
+
+### Caddy Compose Edge
+
+For the supported Docker Compose and Caddy layout, set `GOMEET_DOMAIN`, `ACME_EMAIL`, `GOMEET_PUBLIC_URL`, and an immutable `GOMEET_IMAGE` tag or digest in `.env`. Keep `GOMEET_TRUSTED_PROXY_CIDRS=172.30.0.10/32`; `compose.caddy.yaml` assigns that exact address to Caddy on the private `172.30.0.0/24` edge network.
+
+Start the exact release image without rebuilding source on the host:
+
+```bash
+docker compose -f compose.yaml -f compose.caddy.yaml pull
+docker compose -f compose.yaml -f compose.caddy.yaml up -d --no-build
+docker compose -f compose.yaml -f compose.caddy.yaml ps
+curl -I "https://${GOMEET_DOMAIN}/healthz"
+curl -fsS "https://${GOMEET_DOMAIN}/readyz"
+```
+
+`deploy/Caddyfile` redirects HTTP to the canonical HTTPS host, emits HSTS and defensive headers, limits request bodies, writes JSON access logs, and proxies only over the private Compose network. Add separate redirect-only site blocks for every alias domain. Stock Caddy does not provide authoritative bot challenges or sophisticated per-client rate limiting; put a CDN/WAF in front or use a reviewed Caddy rate-limit build before broad public exposure.
 
 ## Systemd Deployment Path
 
@@ -83,10 +122,13 @@ sudoedit /etc/gomeet/gomeet.env
 Environment file contents for `/etc/gomeet/gomeet.env`:
 
 ```env
+GOMEET_ENV=production
 GOMEET_ADDR=127.0.0.1:8080
 GOMEET_DB_PATH=/var/lib/gomeet/gomeet.db
 GOMEET_PUBLIC_URL=https://meet.example.com
 GOMEET_SECURE_COOKIES=true
+GOMEET_HTTP_SETUP_ENABLED=false
+GOMEET_TRUSTED_PROXY_CIDRS=127.0.0.1/32
 GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL=1m
 GOMEET_EMAIL_WORKER_DISABLED=false
 GOMEET_EMAIL_WORKER_INTERVAL=30s
@@ -100,6 +142,7 @@ GOMEET_SMTP_PORT=587
 GOMEET_SMTP_USERNAME=user
 GOMEET_SMTP_PASSWORD=secret
 GOMEET_SMTP_FROM="GoMeet <noreply@example.com>"
+GOMEET_SMTP_REQUIRE_TLS=true
 ```
 
 Systemd unit, for example `/etc/systemd/system/gomeet.service`:
@@ -128,9 +171,10 @@ ReadWritePaths=/var/lib/gomeet
 WantedBy=multi-user.target
 ```
 
-Start and verify:
+Before enabling the public reverse proxy or publishing DNS, load the production environment from a trusted root shell and run `gomeet bootstrap-admin` as the `gomeet` user against `/var/lib/gomeet/gomeet.db`. Then start and verify the local-only service:
 
 ```bash
+sudo sh -c 'set -a; . /etc/gomeet/gomeet.env; set +a; cd /var/lib/gomeet; exec runuser -u gomeet -- /opt/gomeet/gomeet bootstrap-admin -email admin@example.com -name Admin -password "$1"' sh '<generated-strong-password>'
 sudo systemctl daemon-reload
 sudo systemctl enable --now gomeet
 curl http://127.0.0.1:8080/healthz
@@ -139,21 +183,16 @@ curl http://127.0.0.1:8080/readyz
 
 Use `/healthz` for lightweight process liveness. Use `/readyz` for readiness; it returns ready only when SQLite responds and migrations are at the expected version. After sign-in, `/admin/status` shows DB and migration readiness, unsafe production config warnings, email queue age/stale in-progress counts, last email success/failure by kind and recipient, worker freshness, paid holds, and calendar sync warnings/failures.
 
-Create the first admin at `/setup` or with a password-manager-generated unique password:
-
-```bash
-/opt/gomeet/gomeet bootstrap-admin -email admin@example.com -name Admin -password '<generated-strong-password>'
-```
-
 Reset an existing admin password from a trusted operator shell with `gomeet reset-password -email EMAIL -password PASSWORD`. Replace `PASSWORD` with a newly generated unique password; command-line arguments may be recorded in shell history or visible to local processes.
 
 ## HTTPS Reverse Proxy
 
-GoMeet should listen on localhost. Terminate HTTPS at a reverse proxy and set both URL/cookie flags:
+GoMeet should listen on localhost. Terminate HTTPS at a reverse proxy and set the public URL, secure-cookie, and trusted-proxy settings:
 
 ```env
 GOMEET_PUBLIC_URL=https://meet.example.com
 GOMEET_SECURE_COOKIES=true
+GOMEET_TRUSTED_PROXY_CIDRS=127.0.0.1/32
 ```
 
 Caddy example:
@@ -176,7 +215,7 @@ labels:
   - traefik.http.services.gomeet.loadbalancer.server.port=8080
 ```
 
-Put Traefik and GoMeet on the same private Docker network and proxy to the container port. Traefik preserves the original `Host` by default. GoMeet does not use `X-Forwarded-Proto` or `X-Forwarded-For` as trusted application inputs, so `GOMEET_PUBLIC_URL` is required behind TLS termination and authoritative per-client rate limiting belongs at the proxy.
+Put Traefik and GoMeet on the same private Docker network and proxy to the container port. Traefik preserves the original `Host` by default. Set `GOMEET_TRUSTED_PROXY_CIDRS` to the Traefik peer address or dedicated private proxy-network CIDR. GoMeet uses `X-Forwarded-For` only when the immediate `RemoteAddr` peer is trusted, scans the chain right-to-left, ignores malformed entries, and selects the first untrusted address. It does not use `X-Forwarded-Proto`, so `GOMEET_PUBLIC_URL` remains required behind TLS termination.
 
 The same upstream works for Docker Compose because `compose.yaml` binds the container port to `127.0.0.1:8080` on the host. If the reverse proxy runs in another container network, do not publish the app publicly; put both services on a private Docker network and proxy to `http://gomeet:8080` instead.
 
@@ -188,15 +227,17 @@ One GoMeet instance supports one canonical public origin. Multiple workspaces us
 
 Booking, cancellation, guest, payment, and test emails are queued in SQLite during the request. The in-process worker sends queued messages through SMTP with a bounded 30 second timeout and retries failures later.
 
+Production requires `GOMEET_SMTP_REQUIRE_TLS=true`. GoMeet checks for STARTTLS immediately after the SMTP greeting and fails before AUTH or MAIL if the server does not advertise it. Development may set this to `false` for a trusted local plaintext relay. STARTTLS uses TLS 1.2 or newer; implicit TLS-only SMTP on port `465` is not supported.
+
 Email delivery is at-least-once, not exactly-once. The worker marks a row `in_progress`, sends through SMTP, then marks the row `sent`. If SMTP accepts the message but GoMeet crashes or cannot update SQLite before marking it sent, the stale `in_progress` row can be reclaimed and sent again. Operators should treat duplicate booking, cancellation, guest, payment, or test emails as possible during retry/crash recovery and use SMTP provider logs plus `/admin/status` when investigating.
 
 Before sharing beta booking links, configure SMTP and make a real test booking from the public page. Confirm the invitee receives the booking email and that the manage link opens over the configured public HTTPS URL.
 
 Configure the worker with:
 
-- `GOMEET_EMAIL_WORKER_DISABLED=true` to disable queued email delivery.
-- `GOMEET_EMAIL_WORKER_INTERVAL=30s` to control polling frequency.
-- `GOMEET_EMAIL_WORKER_BATCH_SIZE=10` to control the maximum deliveries claimed per tick.
+- `GOMEET_EMAIL_WORKER_DISABLED=false` is required in production.
+- `GOMEET_EMAIL_WORKER_INTERVAL=30s` controls polling frequency and must be positive in production.
+- `GOMEET_EMAIL_WORKER_BATCH_SIZE=10` controls deliveries claimed per tick and must be between `1` and `100`.
 - `GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT=15m` to reclaim sends left `in_progress` after a stale worker attempt.
 
 The worker claims queued rows as `in_progress` before sending, so a running single GoMeet process does not send the same queued email twice from overlapping ticks. Worker logs include processed counts and errors. `/admin/status` shows queue counts, oldest pending/retryable/in-progress rows, stale in-progress count, and the last sent and failed delivery results by kind and recipient.
@@ -245,6 +286,14 @@ docker compose cp gomeet:/data/gomeet-backup.db "backups/gomeet-$(date +%F-%H%M%
 docker compose exec gomeet rm -f /data/gomeet-backup.db
 ```
 
+The supported scheduled backup command is:
+
+```bash
+GOMEET_BACKUP_DIR=/srv/gomeet/backups GOMEET_BACKUP_RETENTION_DAYS=14 scripts/backup-compose.sh
+```
+
+It uses SQLite online backup, restrictive permissions, integrity and foreign-key checks, a SHA-256 checksum, atomic host naming, and retention cleanup. Copy completed `.db` and `.sha256` pairs to encrypted off-site storage and monitor the command exit status.
+
 After backup, verify the compose service is still healthy:
 
 ```bash
@@ -256,10 +305,11 @@ Docker Compose restore from a `.backup` output:
 
 ```bash
 docker compose stop gomeet
-docker compose cp backups/gomeet.db gomeet:/data/gomeet.db
-docker compose run --rm --user root --entrypoint sh gomeet -c 'rm -f /data/gomeet.db-wal /data/gomeet.db-shm && chown gomeet:gomeet /data/gomeet.db && chmod 0600 /data/gomeet.db'
+backup_file=$(realpath backups/gomeet.db)
+docker compose run --rm --no-deps -T --entrypoint sh -v "$backup_file:/restore/gomeet.db:ro" gomeet -c 'rm -f /data/gomeet.db /data/gomeet.db-wal /data/gomeet.db-shm && cp /restore/gomeet.db /data/gomeet.db && chmod 0600 /data/gomeet.db'
+docker compose run --rm --no-deps -T --entrypoint sqlite3 gomeet /data/gomeet.db 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
 docker compose up -d
-curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/readyz
 ```
 
 After restore, also confirm the database is present inside the persisted volume:
@@ -276,23 +326,35 @@ curl http://127.0.0.1:${GOMEET_HTTP_PORT:-8080}/readyz
 docker compose exec gomeet sqlite3 /data/gomeet.db 'select count(*) from bookings;'
 ```
 
-For a non-production drill that exercises these steps without touching the live Compose project, use `scripts/docker-smoke.sh --backup-restore`.
+For a non-production drill that exercises these steps without touching the live Compose project, use `GOMEET_ENV=development scripts/docker-smoke.sh --backup-restore`.
 
 If you restore files copied while GoMeet was stopped, restore `gomeet.db`, `gomeet.db-wal`, and `gomeet.db-shm` together when the sidecar files exist.
 
 ## Docker Compose Upgrades
 
-Before upgrading, take a backup and read any release notes for migration or configuration changes. GoMeet runs SQLite migrations during startup.
+Before upgrading, take a backup and read any release notes for migration or configuration changes. GoMeet runs SQLite migrations during startup. A production release deployment must use an immutable registry digest or a checksummed release binary, and the previous immutable artifact must remain available for rollback before the upgrade starts.
 
-Typical upgrade from a Git checkout:
+For a digest-pinned Compose deployment, set `GOMEET_IMAGE` to the published repository digest recorded by the release process:
 
 ```bash
-git pull
-docker compose build --pull gomeet
-docker compose up -d
+export GOMEET_IMAGE=registry.example/gomeet@sha256:<digest>
+docker compose pull gomeet
+docker compose up -d --no-build gomeet
+docker compose exec gomeet gomeet version
 docker compose ps
 curl http://127.0.0.1:8080/healthz
 ```
+
+The reported version and full commit SHA must exactly match the release evidence. Do not deploy `latest`, `gomeet:local`, or another reusable tag as the production release identity.
+
+For a binary deployment, transfer the release binary and adjacent checksum file together. Verify both identity and content before installing or restarting it:
+
+```bash
+sha256sum -c gomeet-linux-amd64.sha256
+./gomeet-linux-amd64 version
+```
+
+Keep the previous checksummed binary or previous deployed image digest until the new release and restore path are verified. Rollback must select that previous immutable artifact; rebuilding an old Git checkout or relying on a moved tag is not an acceptable rollback plan. Database rollback may also require restoring the pre-upgrade backup if the release introduced incompatible migrations.
 
 Keep one running GoMeet instance per SQLite database. Do not scale the compose service horizontally against the same `/data/gomeet.db` file.
 
@@ -314,14 +376,17 @@ If `node` is unavailable, CI skips only the browser smoke syntax check. The brow
 Record this evidence before tagging or deploying a release:
 
 - For the first release candidate, use an explicit pre-release tag such as `v1.0.0-rc.1`; reserve `v1.0.0` for the final release after RC evidence is accepted. Do not tag from a dirty worktree.
-- Run `scripts/collect-release-evidence.sh --all` for RC evidence. It records the commit, branch, recent commits, and clean/dirty worktree status, and refuses normal evidence collection when there are no commits or the worktree is dirty.
+- Run `scripts/collect-release-evidence.sh --all --release-version v1.0.0-rc.1` for RC evidence. It records selected flags, commit, branch, recent commits, clean/dirty worktree status, generated-template verification, the checksummed Linux binary identity, and Docker image identity. It refuses normal evidence collection when there are no commits, the worktree is dirty, or the explicit release version is empty or development-labeled. Only a clean full run can report `release evidence: PASS`.
 - Use `scripts/collect-release-evidence.sh --syntax-only --allow-dirty` only for safe local script validation while release docs or scripts are still being edited.
 - Confirm GitHub Actions `CI` is green for the release commit.
+- Verify the collected binary and Docker candidate, when selected, report the requested version and exact full release commit SHA.
+- Record the binary SHA-256 and deploy a registry image by repository digest, not a mutable tag.
+- Confirm the previous checksummed binary or image digest is still available and record the rollback command before deployment.
 - Run `go test ./...` locally if the release includes platform-specific changes.
 - Run the HTTP E2E smoke test: `go test ./internal/e2e -run TestPackage2HTTPSmoke -count=1`.
-- Run the optional htmx/Alpine browser smoke when Chrome is available: `node scripts/browser-smoke.mjs`. If Chrome is unavailable, use `docs/BROWSER_SMOKE.md` manually.
-- Run the Docker smoke manually when Docker or packaging changed: `scripts/docker-smoke.sh`. In GitHub Actions, start `CI` with `workflow_dispatch` and `run_docker_smoke=true`.
-- Run the Compose backup/restore drill for release evidence: `scripts/docker-smoke.sh --backup-restore` or `scripts/collect-release-evidence.sh --backup`.
+- Run the optional htmx/Alpine browser smoke when Chrome is available: `GOMEET_ENV=development node scripts/browser-smoke.mjs`. If Chrome is unavailable, use `docs/BROWSER_SMOKE.md` manually.
+- Run the Docker smoke manually when Docker or packaging changed: `GOMEET_ENV=development scripts/docker-smoke.sh`. In GitHub Actions, start `CI` with `workflow_dispatch` and `run_docker_smoke=true`.
+- Run the Compose backup/restore drill for release evidence: `GOMEET_ENV=development scripts/docker-smoke.sh --backup-restore` or `GOMEET_ENV=development scripts/collect-release-evidence.sh --backup`.
 - Verify the paid booking flow, including manual payment instructions and authenticated admin payment confirmation.
 - Verify pending paid booking expiry releases the held slot.
 - Verify SQLite backup and restore for the target deployment path; for Compose releases, record the `--backup-restore` output or manual live-environment drill output.
@@ -338,7 +403,7 @@ Operational checks:
 
 - Confirm `GOMEET_SMTP_HOST`, `GOMEET_SMTP_PORT`, and `GOMEET_SMTP_FROM` are set.
 - If `GOMEET_SMTP_PASSWORD` is set, `GOMEET_SMTP_USERNAME` must also be set.
-- Use a provider that supports plain SMTP with optional STARTTLS on the configured port. The current sender does not support implicit TLS-only SMTP on port `465`.
+- Confirm `GOMEET_SMTP_REQUIRE_TLS=true` and use a provider that advertises STARTTLS on the configured port. Development-only local relays may set it to `false`. The sender does not support implicit TLS-only SMTP on port `465`.
 - SMTP connections and protocol operations are bounded by a 30 second send timeout, or an earlier request or worker context deadline.
 - Check `journalctl -u gomeet` for startup validation errors or `send smtp message` failures.
 - Send a test email from an authenticated admin session:
@@ -357,7 +422,7 @@ If delivery succeeds from the app but messages do not arrive, check SPF/DKIM/DMA
 
 Paid bookings currently use the manual provider. A paid booking starts as `status=pending` and `payment_status=pending`; it blocks the slot until `expires_at`.
 
-GoMeet starts a background worker that marks expired pending payment holds as `status=expired`. The interval is controlled by `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL`, defaults to `1m`, and uses Go duration values such as `30s` or `5m`. Set `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL=0s` to disable the background worker.
+GoMeet starts a background worker that marks expired pending payment holds as `status=expired`. The interval is controlled by `GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL`, defaults to `1m`, and uses Go duration values such as `30s` or `5m`. Production requires a positive interval; `0s` disables the background worker only in development.
 
 Relevant booking list/detail/confirmation paths also expire stale pending holds opportunistically. Treat this as a backup path, especially if the worker is disabled or delayed.
 
@@ -391,7 +456,10 @@ Booking manage/cancel/reschedule links and guest decline links are bearer-token 
 Public booking and slot routes are intentionally unauthenticated. Abuse mitigation should be layered:
 
 - Keep Cloudflare or another edge proxy/WAF in front for bot challenges, IP reputation, and request filtering.
-- Treat per-client edge rate limiting as authoritative. Behind a reverse proxy, GoMeet derives the limiter identity from `RemoteAddr` and therefore sees the proxy address rather than each original client.
+- Treat per-client edge rate limiting as authoritative. Configure `GOMEET_TRUSTED_PROXY_CIDRS` so GoMeet's bounded in-process limiter safely separates clients behind the immediate proxy; untrusted peers cannot spoof `X-Forwarded-For`.
+- Public HTML and JSON booking creation endpoints share a limit of 5 attempts per client and event path per hour. GET/page traffic uses a separate quota.
+- State-changing request bodies are limited to 64 KiB. Known oversized `Content-Length` values and oversized streamed/chunked bodies receive HTTP 413 before form or JSON handling can cause repository side effects.
+- Expired fixed-window entries are pruned and the in-process limiter stores at most 10,000 active keys.
 - Avoid exposing the origin directly; bind GoMeet to `127.0.0.1` or firewall the port.
 - Monitor sudden spikes in booking attempts, test emails, or repeated slot scans.
 - Use event availability, min notice, max future, and manual payment holds to reduce operational damage from unwanted bookings.
@@ -413,5 +481,5 @@ GoMeet does not automate personal-data retention or deletion. Collect only booki
 - There is no Playwright/Selenium/Cypress suite; use the dependency-free Chrome smoke runner when Chrome is available, or the manual checklist in `docs/BROWSER_SMOKE.md`.
 - Email delivery uses an at-least-once SQLite queue; retries or crash recovery can produce duplicate messages.
 - SQLite is the production database; plan backups, restore drills, and single-writer deployment accordingly.
-- In-process rate limiting sees the reverse proxy address, so authoritative per-client limits must be enforced at the edge.
+- In-process rate limiting trusts forwarded client addresses only from configured immediate proxy CIDRs; authoritative edge limits are still required.
 - Docker Compose and systemd deployment paths are provided, but there is no separate migration orchestration; migrations run at app startup.

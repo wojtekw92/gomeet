@@ -5,20 +5,25 @@ PROJECT=${GOMEET_SMOKE_PROJECT:-gomeet-smoke-$$}
 PORT=${GOMEET_SMOKE_PORT:-18080}
 BASE_URL="http://127.0.0.1:${PORT}"
 PUBLIC_URL=${GOMEET_SMOKE_PUBLIC_URL:-$BASE_URL}
+PREBUILT_IMAGE=${GOMEET_SMOKE_PREBUILT_IMAGE:-0}
+EXPECTED_IMAGE_ID=${GOMEET_SMOKE_EXPECTED_IMAGE_ID:-}
+SMOKE_IMAGE=${GOMEET_IMAGE:-}
 MARKER="/data/.docker-smoke-persistence"
 TMP_DIR=${TMPDIR:-/tmp}/gomeet-docker-smoke.$$
 ARTIFACT_DIR=${GOMEET_SMOKE_ARTIFACT_DIR:-$TMP_DIR}
 BACKUP_RESTORE=0
 BACKUP_IN_CONTAINER=/data/gomeet-smoke-backup.db
 BACKUP_ARTIFACT="$ARTIFACT_DIR/gomeet-smoke-backup.db"
+BACKUP_CHECKSUM_ARTIFACT="$BACKUP_ARTIFACT.sha256"
 COOKIE_JAR="$TMP_DIR/cookies.txt"
 LAST_HEADERS="$TMP_DIR/headers.txt"
 LAST_BODY="$TMP_DIR/body.txt"
-SMOKE_DAY=2030-01-07
-SMOKE_START=2030-01-07T09:00:00Z
-SMOKE_START_FORM=2030-01-07T09%3A00%3A00Z
-SMOKE_PAID_START=2030-01-07T10:00:00Z
-SMOKE_PAID_START_FORM=2030-01-07T10%3A00%3A00Z
+SMOKE_DAY=${GOMEET_SMOKE_DAY:-$(date -u -d 'next monday + 14 days' +%Y-%m-%d)}
+SMOKE_NEXT_DAY=$(date -u -d "$SMOKE_DAY + 1 day" +%Y-%m-%d)
+SMOKE_START=${SMOKE_DAY}T09:00:00Z
+SMOKE_START_FORM=${SMOKE_DAY}T09%3A00%3A00Z
+SMOKE_PAID_START=${SMOKE_DAY}T10:00:00Z
+SMOKE_PAID_START_FORM=${SMOKE_DAY}T10%3A00%3A00Z
 
 print_logs() {
     echo "Docker smoke failed; compose status and gomeet logs follow." >&2
@@ -32,8 +37,11 @@ Usage: scripts/docker-smoke.sh [options]
 
 Run Docker Compose smoke checks in an isolated project and named volume.
 
+Set GOMEET_SMOKE_PREBUILT_IMAGE=1 with GOMEET_IMAGE and
+GOMEET_SMOKE_EXPECTED_IMAGE_ID to smoke an existing image without building.
+
 Options:
-  --backup-restore  Also run a SQLite online backup and restore drill
+  --backup-restore  Export, checksum, and restore a SQLite backup into a fresh volume
   -h, --help        Show this help
 USAGE
 }
@@ -60,6 +68,15 @@ wait_for_health() {
         return 1
     fi
 
+    if [ "$PREBUILT_IMAGE" -eq 1 ]; then
+        running_image_id=$(docker inspect -f '{{.Image}}' "$container_id")
+        if [ "$running_image_id" != "$EXPECTED_IMAGE_ID" ]; then
+            echo "running gomeet image ID is $running_image_id, want $EXPECTED_IMAGE_ID for $SMOKE_IMAGE" >&2
+            return 1
+        fi
+        printf 'Docker smoke image identity: image=%s expected=%s running=%s\n' "$SMOKE_IMAGE" "$EXPECTED_IMAGE_ID" "$running_image_id"
+    fi
+
     i=0
     while [ "$i" -lt 45 ]; do
         status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container_id")
@@ -82,8 +99,26 @@ wait_for_health() {
     return 1
 }
 
+verify_prebuilt_image_reference() {
+    if [ "$PREBUILT_IMAGE" -ne 1 ]; then
+        return 0
+    fi
+
+    referenced_image_id=$(docker image inspect --format '{{.Id}}' "$SMOKE_IMAGE" 2>/dev/null) || fail "prebuilt smoke image is not available locally: $SMOKE_IMAGE"
+    [ "$referenced_image_id" = "$EXPECTED_IMAGE_ID" ] || fail "prebuilt smoke image $SMOKE_IMAGE resolves to $referenced_image_id, want $EXPECTED_IMAGE_ID"
+}
+
 compose_up() {
-    GOMEET_HTTP_PORT=$PORT \
+    verify_prebuilt_image_reference
+
+    if [ "$PREBUILT_IMAGE" -eq 1 ]; then
+        build_option=--no-build
+    else
+        build_option=
+    fi
+
+    GOMEET_ENV=development \
+        GOMEET_HTTP_PORT=$PORT \
         GOMEET_PUBLIC_URL=$PUBLIC_URL \
         GOMEET_SECURE_COOKIES=false \
         GOMEET_EMAIL_WORKER_DISABLED=true \
@@ -96,7 +131,12 @@ compose_up() {
         GOMEET_SMTP_USERNAME= \
         GOMEET_SMTP_PASSWORD= \
         GOMEET_SMTP_FROM= \
-        docker compose -p "$PROJECT" up "$@"
+        docker compose -p "$PROJECT" up $build_option "$@"
+}
+
+compose_run() {
+    verify_prebuilt_image_reference
+    docker compose -p "$PROJECT" run "$@"
 }
 
 request() {
@@ -238,7 +278,7 @@ verify_paid_confirmation() {
     confirm_location=$(header Location) || fail "manual confirm response did not include Location"
     [ "$confirm_location" = "/app/pages/default/workspace/bookings/$paid_booking_uid" ] || fail "manual confirm redirected to $confirm_location, want booking detail"
 
-    get "/admin/pages/default/bookings?start=2030-01-07T00:00:00Z&end=2030-01-08T00:00:00Z" 200
+    get "/admin/pages/default/bookings?start=${SMOKE_DAY}T00:00:00Z&end=${SMOKE_NEXT_DAY}T00:00:00Z" 200
     assert_body_contains '"uid":"'"$paid_booking_uid"'"'
     assert_body_contains '"status":"confirmed"'
     assert_body_contains '"payment_status":"paid"'
@@ -278,7 +318,7 @@ run_application_smoke() {
             "buffer_before_minutes": 0,
             "buffer_after_minutes": 0,
             "min_notice_minutes": 0,
-            "max_future_minutes": 0,
+            "max_future_minutes": 525600,
             "availability": [{"weekday": "Monday", "start": "09:00", "end": "10:00"}],
             "exceptions": []
         }
@@ -327,7 +367,7 @@ run_application_smoke() {
             "buffer_before_minutes": 0,
             "buffer_after_minutes": 0,
             "min_notice_minutes": 0,
-            "max_future_minutes": 0,
+            "max_future_minutes": 525600,
             "paid": true,
             "price_cents": 2500,
             "currency": "PLN",
@@ -424,16 +464,29 @@ run_backup_restore_drill() {
 
     docker compose -p "$PROJECT" cp "gomeet:$BACKUP_IN_CONTAINER" "$BACKUP_ARTIFACT" >/dev/null
     test -s "$BACKUP_ARTIFACT"
+    (
+        cd "$ARTIFACT_DIR"
+        sha256sum "$(basename "$BACKUP_ARTIFACT")" >"$(basename "$BACKUP_CHECKSUM_ARTIFACT")"
+        sha256sum -c "$(basename "$BACKUP_CHECKSUM_ARTIFACT")"
+    )
+    docker compose -p "$PROJECT" exec -T gomeet rm -f "$BACKUP_IN_CONTAINER"
 
-    docker compose -p "$PROJECT" stop gomeet >/dev/null
-    docker compose -p "$PROJECT" run --rm --user root --entrypoint sh gomeet -c 'rm -f /data/gomeet.db /data/gomeet.db-wal /data/gomeet.db-shm && cp /data/gomeet-smoke-backup.db /data/gomeet.db && chown gomeet:gomeet /data/gomeet.db && chmod 0600 /data/gomeet.db'
+    docker compose -p "$PROJECT" down -v --remove-orphans >/dev/null
+    backup_artifact_host=$(cd "$(dirname "$BACKUP_ARTIFACT")" && pwd)/$(basename "$BACKUP_ARTIFACT")
+    compose_run --rm --no-deps -T --entrypoint sh -v "$backup_artifact_host:/restore/gomeet.db:ro" gomeet -c 'cp /restore/gomeet.db /data/gomeet.db && chmod 0600 /data/gomeet.db'
+
+    integrity=$(compose_run --rm --no-deps -T --entrypoint sqlite3 gomeet /data/gomeet.db 'PRAGMA integrity_check;')
+    [ "$integrity" = "ok" ] || fail "restored SQLite integrity_check returned: $integrity"
+    foreign_keys=$(compose_run --rm --no-deps -T --entrypoint sqlite3 gomeet /data/gomeet.db 'PRAGMA foreign_key_check;')
+    [ -z "$foreign_keys" ] || fail "restored SQLite foreign_key_check returned rows: $foreign_keys"
+    compose_run --rm --no-deps -T --entrypoint sh gomeet -c 'test ! -e /data/.docker-smoke-persistence'
+
     compose_up -d
     wait_for_health
 
     get "/healthz" 200
     get "/readyz" 200
     docker compose -p "$PROJECT" exec -T gomeet test -s /data/gomeet.db
-    docker compose -p "$PROJECT" exec -T gomeet test -s "$MARKER"
     verify_application_persistence
 }
 
@@ -458,13 +511,31 @@ done
 command -v docker >/dev/null 2>&1 || fail "docker is required"
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 docker compose version >/dev/null 2>&1 || fail "docker compose is required"
+case "$PREBUILT_IMAGE" in
+    0|1) ;;
+    *) fail "GOMEET_SMOKE_PREBUILT_IMAGE must be 0 or 1" ;;
+esac
+if [ "$PREBUILT_IMAGE" -eq 1 ]; then
+    [ -n "$SMOKE_IMAGE" ] || fail "GOMEET_IMAGE is required when GOMEET_SMOKE_PREBUILT_IMAGE=1"
+    [ -n "$EXPECTED_IMAGE_ID" ] || fail "GOMEET_SMOKE_EXPECTED_IMAGE_ID is required when GOMEET_SMOKE_PREBUILT_IMAGE=1"
+    verify_prebuilt_image_reference
+elif [ -n "$EXPECTED_IMAGE_ID" ]; then
+    fail "GOMEET_SMOKE_EXPECTED_IMAGE_ID requires GOMEET_SMOKE_PREBUILT_IMAGE=1"
+fi
+if [ "$BACKUP_RESTORE" -eq 1 ]; then
+    command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required by --backup-restore"
+fi
 
 mkdir -p "$TMP_DIR"
 mkdir -p "$ARTIFACT_DIR"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-compose_up -d --build
+if [ "$PREBUILT_IMAGE" -eq 1 ]; then
+    compose_up -d
+else
+    compose_up -d --build
+fi
 wait_for_health
 
 get "/healthz" 200
@@ -488,7 +559,7 @@ if [ "$BACKUP_RESTORE" -eq 1 ]; then
 fi
 
 if [ "$BACKUP_RESTORE" -eq 1 ]; then
-    echo "Docker smoke passed: compose health, /healthz, /readyz, SQLite file, volume persistence, setup/login, event creation, public booking, paid hold/reference/admin confirmation, notification delivery rows, admin users/workspace/member, iCal source, public URL manage links, booked slot hiding, success/manage pages, app persistence after restart, and SQLite backup/restore drill verified. Backup artifact: $BACKUP_ARTIFACT"
+    echo "Docker smoke passed: compose health, /healthz, /readyz, SQLite file, volume persistence, setup/login, event creation, public booking, paid hold/reference/admin confirmation, notification delivery rows, admin users/workspace/member, iCal source, public URL manage links, booked slot hiding, success/manage pages, app persistence after restart, and host-artifact SQLite backup/restore into a fresh volume with integrity and foreign-key checks verified. Backup artifact: $BACKUP_ARTIFACT; SHA-256: $BACKUP_CHECKSUM_ARTIFACT"
 else
     echo "Docker smoke passed: compose health, /healthz, /readyz, SQLite file, volume persistence, setup/login, event creation, public booking, paid hold/reference/admin confirmation, notification delivery rows, admin users/workspace/member, iCal source, public URL manage links, booked slot hiding, success/manage pages, and app persistence after restart verified."
 fi

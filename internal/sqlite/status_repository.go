@@ -10,7 +10,7 @@ import (
 	"gomeet/internal/email"
 )
 
-const latestMigrationVersion = 24
+const latestMigrationVersion = 25
 
 func (r BookingRepository) CheckDatabase() error {
 	if err := r.db.Ping(); err != nil {
@@ -23,6 +23,12 @@ func (r BookingRepository) MigrationState() (int, int, error) {
 	version, err := r.MigrationVersion()
 	if err != nil {
 		return 0, latestMigrationVersion, err
+	}
+	if version > latestMigrationVersion {
+		return version, latestMigrationVersion, fmt.Errorf("database schema version %d is newer than supported version %d", version, latestMigrationVersion)
+	}
+	if version < latestMigrationVersion {
+		return version, latestMigrationVersion, fmt.Errorf("database schema version %d does not match expected version %d", version, latestMigrationVersion)
 	}
 	if err := r.checkExpectedMigrations(); err != nil {
 		return version, latestMigrationVersion, err

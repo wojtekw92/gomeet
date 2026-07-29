@@ -63,22 +63,57 @@ func TestEventEditorRendersVisualAvailabilityControls(t *testing.T) {
 	}
 
 	html := body.String()
-	for _, want := range []string{`id="event-details"`, `id="scheduling-rules"`, `id="weekly-availability"`, `id="invitee-options"`, `type="time"`, `step="60"`, `data-availability-toggle`, `data-availability-summary`, `data-availability-calendar`, `data-availability-inspector`, `data-calendar-day="Monday"`, `data-availability-rail`, `data-preset-target="duration_minutes"`, `class="advanced-scheduling"`, `name="max_future_days"`, `step="any"`, "Changes affect new bookings immediately."} {
+	for _, want := range []string{`id="event-details"`, `id="scheduling-rules"`, `id="weekly-availability"`, `id="invitee-options"`, `type="time"`, `step="60"`, `data-availability-toggle`, `data-availability-summary`, `data-availability-calendar`, `data-availability-inspector`, `data-calendar-day="Monday"`, `data-availability-rail`, `data-preset-target="duration_minutes"`, `class="advanced-scheduling"`, `name="max_future_days"`, `min="0.0006944444444444445"`, `max="365"`, `step="any"`, `data-preset-value="365">1 year`, "Changes affect new bookings immediately."} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("event editor missing %q: %s", want, html)
 		}
 	}
+	if strings.Contains(html, "No limit") {
+		t.Fatalf("event editor still renders No limit preset: %s", html)
+	}
 }
 
-func TestEventEditorPreservesUnlimitedAndSubDayBookingWindows(t *testing.T) {
-	unlimited := NewEventFormPage("sales", booking.EventConfig{Slug: "unlimited", MaxFuture: 0}, "/save")
-	if unlimited.Form.MaxFutureDays != "0" {
-		t.Fatalf("unlimited form = %#v", unlimited.Form)
+func TestEventEditorDisplaysLegacyUnlimitedAsOneYearAndPreservesSubDayBookingWindows(t *testing.T) {
+	legacy := NewEventForm(booking.EventConfig{Slug: "legacy", MaxFuture: 0})
+	if legacy.MaxFutureMinutes != "525600" || legacy.MaxFutureDays != "365" {
+		t.Fatalf("legacy form = %#v", legacy)
+	}
+	legacyPage := NewEventFormPage("sales", booking.EventConfig{Slug: "legacy", MaxFuture: 0}, "/save")
+	if legacyPage.Form.MaxFutureDays != "365" {
+		t.Fatalf("legacy page form = %#v", legacyPage.Form)
 	}
 
 	subDay := NewEventFormPage("sales", booking.EventConfig{Slug: "short", MaxFuture: 90 * time.Minute}, "/save")
 	if subDay.Form.MaxFutureDays != "0.0625" {
 		t.Fatalf("sub-day form = %#v", subDay.Form)
+	}
+}
+
+func TestBookingSlotsExposeInstantsForInviteeTimezoneFormatting(t *testing.T) {
+	selector := SlotSelector{
+		DateLabel: "Mon, 12 Jan",
+		Timezone:  "Europe/Warsaw",
+		Slots: []SlotOption{{
+			StartAt:  "2026-01-12T09:00:00+01:00",
+			EndAt:    "2026-01-12T09:30:00+01:00",
+			Label:    "09:00",
+			EndLabel: "09:30",
+		}},
+	}
+	var body bytes.Buffer
+	if err := BookingSlotsPartial(selector).Render(t.Context(), &body); err != nil {
+		t.Fatalf("render booking slots: %v", err)
+	}
+
+	html := body.String()
+	for _, want := range []string{
+		`data-booking-timezone`,
+		`data-slot-start="2026-01-12T09:00:00+01:00"`,
+		`data-slot-end="2026-01-12T09:30:00+01:00"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("booking slots missing %q: %s", want, html)
+		}
 	}
 }
 

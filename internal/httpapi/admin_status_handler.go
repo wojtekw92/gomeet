@@ -385,10 +385,10 @@ func hasAdminConfirmedBooking(bookings []booking.Booking) bool {
 func adminReadinessSummary(items []webui.OnboardingChecklistItem) (string, string) {
 	for _, item := range items {
 		if !item.Done {
-			return "Not ready to share", "Finish the checklist before sending booking links to real invitees."
+			return "Application setup incomplete", "Finish the in-app checklist before sending booking links to real invitees."
 		}
 	}
-	return "Ready to share", "The required launch checks are complete for this installation."
+	return "Application setup ready", "In-app checks are complete. Production still requires verified HTTPS, edge protection, backup and restore, monitoring, and rollback evidence."
 }
 
 func configuredLabel(configured bool) string {

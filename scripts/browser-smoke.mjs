@@ -93,6 +93,9 @@ function captureBrowserErrors(page) {
     browserErrors.push(formatException(params.exceptionDetails));
   });
   page.onEvent("Network.loadingFailed", (params) => {
+    if (params.canceled || params.errorText === "net::ERR_ABORTED") {
+      return;
+    }
     browserErrors.push(`network failed: ${params.errorText || "unknown"} ${params.blockedReason || ""}`.trim());
   });
   page.onEvent("Network.responseReceived", (params) => {
@@ -215,12 +218,28 @@ async function createPaidWorkspaceEvent(page) {
 }
 
 async function startApp() {
-  const env = {
-    ...process.env,
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GOMEET_")),
+  );
+  Object.assign(env, {
+    GOMEET_ENV: "development",
     GOMEET_ADDR: `127.0.0.1:${appPort}`,
     GOMEET_DB_PATH: path.join(tempDir, "gomeet-browser-smoke.db"),
+    GOMEET_PUBLIC_URL: baseURL,
+    GOMEET_SECURE_COOKIES: "false",
     GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL: "0s",
-  };
+    GOMEET_EMAIL_WORKER_DISABLED: "true",
+    GOMEET_EMAIL_WORKER_INTERVAL: "30s",
+    GOMEET_EMAIL_WORKER_BATCH_SIZE: "10",
+    GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT: "15m",
+    GOMEET_CALENDAR_SYNC_INTERVAL: "0s",
+    GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD: "24h",
+    GOMEET_SMTP_HOST: "",
+    GOMEET_SMTP_PORT: "",
+    GOMEET_SMTP_USERNAME: "",
+    GOMEET_SMTP_PASSWORD: "",
+    GOMEET_SMTP_FROM: "",
+  });
   const child = spawn("go", ["run", "./cmd/gomeet"], { env, stdio: ["ignore", "pipe", "pipe"] });
   processes.push(child);
   child.stdout.on("data", (data) => process.stdout.write(`[app] ${data}`));
@@ -342,8 +361,24 @@ async function createAndEditWorkspaceEvent(page) {
 async function smokePublicBooking(page) {
   const date = nextWeekday(new Date(Date.now() + 24 * 60 * 60 * 1000), 1);
   const dateText = formatDate(date);
+  await page.call("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
   await page.navigate(`${baseURL}/pages/default/events/browser-smoke?view=month&date=${dateText}`);
   await page.waitForExpr(`document.querySelector("#booking-calendar") && window.htmx && window.Alpine`, "booking page scripts");
+  await page.waitForExpr(`document.querySelector("[data-booking-timezone]")?.textContent === "America/New_York"`, "invitee timezone detected");
+  await assert(page, `
+    (() => {
+      const slot = document.querySelector("input[name='start_at'][data-slot-start]");
+      const label = slot?.closest("label")?.querySelector(".slot-time, .compact-slot-time");
+      if (!slot || !label) return false;
+      const expected = new Intl.DateTimeFormat(undefined, {
+        timeZone: "America/New_York",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(new Date(slot.dataset.slotStart));
+      return label.textContent === expected && !document.querySelector("[data-event-date-timezone]").hidden;
+    })()
+  `, "slot hours use invitee timezone");
 
   await assert(page, `
     [...document.querySelectorAll("link[href],script[src]")].every((el) => {
@@ -398,6 +433,7 @@ async function smokePublicBooking(page) {
   await page.navigate(`${baseURL}/pages/default/events/browser-smoke?view=week&date=${dateText}`);
   await page.waitForExpr(`document.querySelector("#booking-calendar")`, "booking page after submit");
   await assert(page, `!document.querySelector(${JSON.stringify(`input[name=start_at][value="${selectedStart}"]`)})`, "booked slot is no longer offered");
+  await page.call("Emulation.setTimezoneOverride", { timezoneId: "" });
 }
 
 async function smokePaidBookingPaymentFlow(page) {

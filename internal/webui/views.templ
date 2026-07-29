@@ -1073,8 +1073,8 @@ templ EventConfigFormPage(page EventFormPage) {
 										<button type="button" data-preset-target="duration_minutes" data-preset-value="15">15 min</button><button type="button" data-preset-target="duration_minutes" data-preset-value="30">30 min</button><button type="button" data-preset-target="duration_minutes" data-preset-value="45">45 min</button><button type="button" data-preset-target="duration_minutes" data-preset-value="60">60 min</button><button type="button" data-custom-preset-target="duration_minutes">Custom</button>
 									</div><div class="field-with-unit compact-custom-value"><input type="number" name="duration_minutes" min="1" step="1" value={ page.Form.DurationMinutes } required/><span>minutes</span></div></div>
 									<div class="field preset-field"><span>Booking window</span><div class="preset-options" data-preset-group="max_future_days">
-										<button type="button" data-preset-target="max_future_days" data-preset-value="0">No limit</button><button type="button" data-preset-target="max_future_days" data-preset-value="14">14 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="30">30 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="60">60 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="90">90 days</button><button type="button" data-custom-preset-target="max_future_days">Custom</button>
-									</div><div class="field-with-unit compact-custom-value"><input type="number" name="max_future_days" min="0" step="any" value={ page.Form.MaxFutureDays } required/><span>days</span></div></div>
+										<button type="button" data-preset-target="max_future_days" data-preset-value="14">14 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="30">30 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="60">60 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="90">90 days</button><button type="button" data-preset-target="max_future_days" data-preset-value="365">1 year</button><button type="button" data-custom-preset-target="max_future_days">Custom</button>
+									</div><div class="field-with-unit compact-custom-value"><input type="number" name="max_future_days" min="0.0006944444444444445" max="365" step="any" value={ page.Form.MaxFutureDays } required/><span>days</span></div></div>
 								</div>
 								<details class="advanced-scheduling" open?={ advancedSchedulingOpen(page.Form) }>
 									<summary><span><strong>Advanced settings</strong><small>{ advancedSchedulingSummary(page.Form) }</small></span></summary>
@@ -1272,7 +1272,7 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 				}
 				</nav>
 			</div>
-			<p class="timezone-strip">Times shown in <strong>{ calendar.Timezone }</strong></p>
+			<p class="timezone-strip" data-event-timezone={ calendar.Timezone }>Times shown in <strong data-booking-timezone>{ calendar.Timezone }</strong><span data-event-date-timezone hidden>. Calendar dates follow <strong>{ calendar.Timezone }</strong>.</span></p>
 			<nav class="booking-view-switch" aria-label="Calendar view">
 				<a class={ templ.KV("calendar-chip", true), templ.KV("active-calendar-chip", calendar.View == "month") } aria-current={ scheduledViewAriaCurrent(calendar.View, "month") } data-calendar-link href={ templ.URL(calendar.PageURL + "?view=month&date=" + calendar.Day.Date) } data-calendar-url={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-get={ calendar.MonthURL + "?view=month&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=month&date=" + calendar.Day.Date }>Month</a>
 				<a class={ templ.KV("calendar-chip", true), templ.KV("active-calendar-chip", calendar.View == "week") } aria-current={ scheduledViewAriaCurrent(calendar.View, "week") } data-calendar-link href={ templ.URL(calendar.PageURL + "?view=week&date=" + calendar.Day.Date) } data-calendar-url={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-get={ calendar.WeekURL + "?view=week&date=" + calendar.Day.Date } hx-target="#booking-calendar" hx-swap="innerHTML transition:true" hx-push-url={ calendar.PageURL + "?view=week&date=" + calendar.Day.Date }>Week</a>
@@ -1304,7 +1304,7 @@ templ BookingCalendarPartial(calendar BookingCalendar) {
 						<div><dt>Date</dt><dd data-selected-date>-</dd></div>
 						<div><dt>Time</dt><dd><span data-selected-time>-</span></dd></div>
 						<div><dt>Meeting type</dt><dd>{ calendar.Duration }</dd></div>
-						<div><dt>Timezone</dt><dd>{ calendar.Timezone }</dd></div>
+						<div><dt>Timezone</dt><dd data-booking-timezone>{ calendar.Timezone }</dd></div>
 					</dl>
 					if calendar.Paid {
 						<p class="event-meta">Submitting creates a temporary hold. Complete payment, add your reference in Manage booking, and wait for the host to confirm it.</p>
@@ -1404,7 +1404,7 @@ templ BookingWeekPartial(week WeekCalendar) {
 					<div class="week-slots">
 						for _, slot := range day.Slots {
 							<label class="compact-slot">
-								<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ day.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
+								<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-start={ slot.StartAt } data-slot-end={ slot.EndAt } data-slot-date={ day.Date } data-slot-time={ slot.Label + "-" + slot.EndLabel } x-on:change="selectSlot($event)"/>
 								<span class="compact-slot-time">{ slot.Label }</span>
 								<span class="compact-slot-state">Selected</span>
 							</label>
@@ -1422,7 +1422,7 @@ templ BookingSlotsPartial(selector SlotSelector) {
 			<div>
 				<p class="eyebrow">Choose a time</p>
 				<h2>{ selector.DateLabel }</h2>
-				<p class="slot-timezone">{ selector.Timezone }</p>
+				<p class="slot-timezone" data-booking-timezone>{ selector.Timezone }</p>
 			</div>
 		</div>
 		if selector.Error != "" {
@@ -1431,10 +1431,10 @@ templ BookingSlotsPartial(selector SlotSelector) {
 			<p class="empty">No open slots on this date. Choose another available date.</p>
 		} else {
 			<fieldset class="slot-options">
-				<legend class="sr-only">Available times for { selector.DateLabel } in { selector.Timezone }</legend>
+				<legend class="sr-only" data-slot-legend>Available times for { selector.DateLabel } in { selector.Timezone }</legend>
 				for _, slot := range selector.Slots {
 					<label class="slot-option">
-						<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-date={ selector.DateLabel } data-slot-time={ slot.Label + " - " + slot.EndLabel } aria-label={ slot.Label + " to " + slot.EndLabel + " " + selector.Timezone } x-on:change="selectSlot($event)"/>
+						<input type="radio" name="start_at" value={ slot.StartAt } required data-slot-start={ slot.StartAt } data-slot-end={ slot.EndAt } data-slot-date={ selector.DateLabel } data-slot-time={ slot.Label + " - " + slot.EndLabel } aria-label={ slot.Label + " to " + slot.EndLabel + " " + selector.Timezone } x-on:change="selectSlot($event)"/>
 						<span class="slot-time">{ slot.Label }</span>
 						<span class="slot-end">{ slot.EndLabel }</span>
 						<span class="slot-state slot-state-available">Select</span>

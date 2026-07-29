@@ -18,11 +18,12 @@ import (
 const defaultSMTPSendTimeout = 30 * time.Second
 
 type SMTPConfig struct {
-	Host     string
-	Port     int
-	Username string
-	Password string
-	From     string
+	Host       string
+	Port       int
+	Username   string
+	Password   string
+	From       string
+	RequireTLS bool
 }
 
 func (c SMTPConfig) Validate() error {
@@ -102,14 +103,14 @@ func (s *SMTPSender) Send(ctx context.Context, msg Message) error {
 		auth = smtp.PlainAuth("", s.config.Username, s.config.Password, s.config.Host)
 	}
 
-	if err := sendSMTP(ctx, addr, s.config.Host, auth, from.Address, recipients, raw); err != nil {
+	if err := sendSMTP(ctx, addr, s.config.Host, auth, s.config.RequireTLS, from.Address, recipients, raw); err != nil {
 		return fmt.Errorf("send smtp message: %w", err)
 	}
 
 	return nil
 }
 
-func sendSMTP(ctx context.Context, addr, host string, auth smtp.Auth, from string, to []string, msg []byte) error {
+func sendSMTP(ctx context.Context, addr, host string, auth smtp.Auth, requireTLS bool, from string, to []string, msg []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultSMTPSendTimeout)
 	defer cancel()
 
@@ -147,6 +148,8 @@ func sendSMTP(ctx context.Context, addr, host string, auth smtp.Auth, from strin
 		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
 			return smtpError(ctx, err)
 		}
+	} else if requireTLS {
+		return fmt.Errorf("smtp server does not support STARTTLS")
 	}
 	if auth != nil {
 		if err := checkSMTPContext(ctx, conn, deadline); err != nil {

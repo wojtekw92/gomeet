@@ -7,10 +7,15 @@ import (
 	"log"
 	"time"
 
+	"gomeet/internal/booking"
 	"gomeet/internal/calendar"
 )
 
-const DefaultCalendarSyncInterval = 15 * time.Minute
+const (
+	DefaultCalendarSyncInterval = 15 * time.Minute
+	calendarSyncSafetyMargin    = 24 * time.Hour
+	calendarSyncHorizon         = booking.MaxBookingHorizon + calendarSyncSafetyMargin
+)
 
 type CalendarSyncRepository interface {
 	ListEnabledCalendarSources() ([]calendar.Source, error)
@@ -61,18 +66,32 @@ func SyncEnabledCalendars(ctx context.Context, repo CalendarSyncRepository, clie
 
 	service := calendar.NewSyncService(client)
 	errs := make([]error, 0)
+	processed := 0
 	for _, source := range sources {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return processed, errors.Join(errors.Join(errs...), ctxErr)
+		}
+
 		unlock := calendar.LockSourceSync(source.UID)
 		result, syncErr := service.Sync(ctx, calendar.SyncRequest{
 			Sources: []calendar.Source{source},
 			From:    now.AddDate(0, 0, -1),
-			Until:   now.AddDate(1, 0, 0),
+			Until:   now.Add(calendarSyncHorizon),
 		})
+		if ctxErr := ctx.Err(); ctxErr != nil && syncErr != nil && errors.Is(syncErr, ctxErr) {
+			unlock()
+			return processed, errors.Join(errors.Join(errs...), ctxErr)
+		}
 		if syncErr == nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				unlock()
+				return processed, errors.Join(errors.Join(errs...), ctxErr)
+			}
 			syncErr = repo.ReplaceCalendarBusyWindows(source, result.Busy)
 		}
 		if syncErr == nil {
 			unlock()
+			processed++
 			continue
 		}
 
@@ -83,7 +102,8 @@ func SyncEnabledCalendars(ctx context.Context, repo CalendarSyncRepository, clie
 		}
 		unlock()
 		errs = append(errs, fmt.Errorf("sync calendar %q: %w", source.UID, syncErr))
+		processed++
 	}
 
-	return len(sources), errors.Join(errs...)
+	return processed, errors.Join(errs...)
 }

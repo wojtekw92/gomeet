@@ -29,6 +29,12 @@ func TestEventConfigBuildsSlotRequest(t *testing.T) {
 	}
 }
 
+func TestMaxBookingHorizonIs365Days(t *testing.T) {
+	if MaxBookingHorizon != 365*24*time.Hour {
+		t.Fatalf("MaxBookingHorizon = %v, want 365 days", MaxBookingHorizon)
+	}
+}
+
 func TestGenerateSlotsFromEventConfig(t *testing.T) {
 	now := time.Date(2026, time.January, 10, 8, 0, 0, 0, time.UTC)
 	config := validEventConfig()
@@ -51,27 +57,58 @@ func TestGenerateSlotsFromEventConfig(t *testing.T) {
 	}
 }
 
-func TestEventConfigAllowsUnsetFutureLimit(t *testing.T) {
+func TestEventConfigRejectsFutureLimitsOutsideBookingHorizon(t *testing.T) {
+	tests := []struct {
+		name      string
+		maxFuture time.Duration
+		want      string
+	}{
+		{name: "zero", maxFuture: 0, want: "event max future must be positive"},
+		{name: "negative", maxFuture: -time.Minute, want: "event max future must be positive"},
+		{name: "over horizon", maxFuture: MaxBookingHorizon + time.Minute, want: "event max future must not exceed 365 days"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := validEventConfig()
+			config.MaxFuture = tt.maxFuture
+
+			_, err := config.SlotRequest(time.Now(), time.Now())
+			assertErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+func TestEventConfigAllowsPositiveFractionalDayFutureLimit(t *testing.T) {
 	now := time.Date(2026, time.January, 10, 8, 0, 0, 0, time.UTC)
 	config := validEventConfig()
-	config.MaxFuture = 0
+	config.MinNotice = 0
+	config.MaxFuture = 90 * time.Minute
 
 	req, err := config.SlotRequest(time.Date(2026, time.January, 12, 0, 0, 0, 0, time.UTC), now)
 	if err != nil {
 		t.Fatalf("SlotRequest returned error: %v", err)
 	}
+	if !req.MaxFutureUntil.Equal(now.Add(90 * time.Minute)) {
+		t.Fatalf("MaxFutureUntil = %v, want %v", req.MaxFutureUntil, now.Add(90*time.Minute))
+	}
+}
 
-	if !req.MaxFutureUntil.IsZero() {
-		t.Fatalf("MaxFutureUntil = %v, want zero", req.MaxFutureUntil)
-	}
+func TestEventConfigAllowsMaximumBookingHorizon(t *testing.T) {
+	config := validEventConfig()
+	config.MaxFuture = MaxBookingHorizon
 
-	slots, err := GenerateSlots(req)
-	if err != nil {
-		t.Fatalf("GenerateSlots returned error: %v", err)
+	if _, err := config.SlotRequest(time.Now(), time.Now()); err != nil {
+		t.Fatalf("SlotRequest rejected maximum booking horizon: %v", err)
 	}
-	if len(slots) != 2 {
-		t.Fatalf("got %d slots, want 2: %#v", len(slots), slots)
-	}
+}
+
+func TestEventConfigStillRejectsNegativeMinNotice(t *testing.T) {
+	config := validEventConfig()
+	config.MinNotice = -time.Minute
+
+	_, err := config.SlotRequest(time.Now(), time.Now())
+	assertErrorContains(t, err, "event notice limits must not be negative")
 }
 
 func TestEventConfigRejectsFutureLimitBeforeNoticeLimit(t *testing.T) {

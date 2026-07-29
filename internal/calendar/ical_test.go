@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -555,6 +556,80 @@ func TestParseICalCapsLargeRecurrenceExpansion(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "exceeded 10000 occurrences") || !strings.Contains(err.Error(), "malicious") {
 		t.Fatalf("error = %v, want recurrence cap error", err)
+	}
+}
+
+func TestParseICalLimitsVEVENTCount(t *testing.T) {
+	tests := []struct {
+		name       string
+		eventCount int
+		wantError  string
+	}{
+		{name: "accepts maximum", eventCount: maxICalEvents},
+		{name: "rejects over maximum", eventCount: maxICalEvents + 1, wantError: "VEVENT limit of 5000"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var data strings.Builder
+			data.WriteString("BEGIN:VCALENDAR\n")
+			for i := 0; i < test.eventCount; i++ {
+				data.WriteString("BEGIN:VEVENT\n")
+				data.WriteString("UID:event-" + strconv.Itoa(i) + "\n")
+				data.WriteString("DTSTART:20260615T090000Z\n")
+				data.WriteString("DTEND:20260615T100000Z\n")
+				data.WriteString("END:VEVENT\n")
+			}
+			data.WriteString("END:VCALENDAR\n")
+
+			result, err := ParseICal(ParseRequest{
+				Source: Source{UID: "work"},
+				From:   time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC),
+				Until:  time.Date(2026, time.June, 16, 0, 0, 0, 0, time.UTC),
+				Data:   []byte(data.String()),
+			})
+			if test.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantError) {
+					t.Fatalf("error = %v, want %q", err, test.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseICal returned error: %v", err)
+			}
+			if len(result.Busy) != maxICalEvents {
+				t.Fatalf("got %d busy windows, want %d", len(result.Busy), maxICalEvents)
+			}
+		})
+	}
+}
+
+func TestParseICalLimitsAggregateBusyWindows(t *testing.T) {
+	const occurrencesPerEvent = 7000
+
+	var data strings.Builder
+	data.WriteString("BEGIN:VCALENDAR\n")
+	for i := 0; i < 3; i++ {
+		data.WriteString("BEGIN:VEVENT\n")
+		data.WriteString("UID:recurring-" + strconv.Itoa(i) + "\n")
+		data.WriteString("DTSTART:20260101T090000Z\n")
+		data.WriteString("DTEND:20260101T100000Z\n")
+		data.WriteString("RRULE:FREQ=DAILY;COUNT=" + strconv.Itoa(occurrencesPerEvent) + "\n")
+		data.WriteString("END:VEVENT\n")
+	}
+	data.WriteString("END:VCALENDAR\n")
+
+	_, err := ParseICal(ParseRequest{
+		Source: Source{UID: "work"},
+		From:   time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+		Until:  time.Date(2046, time.January, 1, 0, 0, 0, 0, time.UTC),
+		Data:   []byte(data.String()),
+	})
+	if err == nil || !strings.Contains(err.Error(), "aggregate busy window limit of 20000") || !strings.Contains(err.Error(), "recurring-2") {
+		t.Fatalf("error = %v, want contextual aggregate busy window limit error", err)
+	}
+	if strings.Contains(err.Error(), "recurrence expansion exceeded") {
+		t.Fatalf("error = %v, aggregate limit should apply before the per-event recurrence cap", err)
 	}
 }
 

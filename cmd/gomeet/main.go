@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -31,13 +33,20 @@ var (
 	commit  = "unknown"
 )
 
-const minPasswordLength = 8
+const (
+	developmentEnvironment  = "development"
+	productionEnvironment   = "production"
+	maxEmailWorkerBatchSize = 100
+	minPasswordLength       = 8
+)
 
 type config struct {
+	Environment                      string
 	Addr                             string
 	DatabasePath                     string
 	SMTP                             email.SMTPConfig
 	SMTPEnabled                      bool
+	HTTPSetupEnabled                 bool
 	PublicURL                        string
 	SecureCookies                    bool
 	PendingPaidBookingExpiryInterval time.Duration
@@ -47,9 +56,14 @@ type config struct {
 	EmailDeliveryStaleTimeout        time.Duration
 	CalendarSyncInterval             time.Duration
 	CalendarFreshnessThreshold       time.Duration
+	TrustedProxyCIDRs                []netip.Prefix
 }
 
 func main() {
+	if runImmediateCommand(os.Args[1:], os.Stdout) {
+		return
+	}
+
 	config, err := configFromEnv()
 	if err != nil {
 		log.Fatalf("load config: %v", err)
@@ -88,6 +102,7 @@ func main() {
 		PublicURL:                        config.PublicURL,
 		SecureCookies:                    config.SecureCookies,
 		SMTPConfigured:                   config.SMTPEnabled,
+		HTTPSetupEnabled:                 config.HTTPSetupEnabled,
 		Version:                          buildVersion(),
 		EmailWorkerDisabled:              emailWorkerDisabled,
 		EmailWorkerInterval:              config.EmailWorkerInterval,
@@ -99,6 +114,7 @@ func main() {
 		CalendarSyncInterval:             config.CalendarSyncInterval,
 		CalendarSyncLastRun:              status.lastCalendarRun,
 		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
+		TrustedProxyCIDRs:                config.TrustedProxyCIDRs,
 	})
 	if err != nil {
 		log.Fatalf("create handler: %v", err)
@@ -125,6 +141,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("serve http: %v", err)
 	}
+}
+
+func runImmediateCommand(args []string, output io.Writer) bool {
+	if len(args) != 1 || args[0] != "version" {
+		return false
+	}
+
+	fmt.Fprintln(output, buildVersion())
+	return true
 }
 
 func buildVersion() string {
@@ -411,7 +436,28 @@ func sqliteDSNParamValue(dsn, name string) string {
 }
 
 func configFromEnv() (config, error) {
+	environment := strings.TrimSpace(envOrDefault("GOMEET_ENV", developmentEnvironment))
+	if environment != developmentEnvironment && environment != productionEnvironment {
+		return config{}, fmt.Errorf("GOMEET_ENV must be development or production")
+	}
+
 	publicURL, err := parsePublicURL(os.Getenv("GOMEET_PUBLIC_URL"))
+	if err != nil {
+		return config{}, err
+	}
+	secureCookies, err := boolEnvOrDefault("GOMEET_SECURE_COOKIES", false)
+	if err != nil {
+		return config{}, err
+	}
+	httpSetupEnabled, err := boolEnvOrDefault("GOMEET_HTTP_SETUP_ENABLED", environment == developmentEnvironment)
+	if err != nil {
+		return config{}, err
+	}
+	smtpRequireTLS, err := boolEnvOrDefault("GOMEET_SMTP_REQUIRE_TLS", environment == productionEnvironment)
+	if err != nil {
+		return config{}, err
+	}
+	emailWorkerDisabled, err := boolEnvOrDefault("GOMEET_EMAIL_WORKER_DISABLED", false)
 	if err != nil {
 		return config{}, err
 	}
@@ -440,8 +486,18 @@ func configFromEnv() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	if emailWorkerBatchSize <= 0 {
-		return config{}, fmt.Errorf("GOMEET_EMAIL_WORKER_BATCH_SIZE must be greater than 0")
+	trustedProxyCIDRs, err := parseTrustedProxyCIDRs(os.Getenv("GOMEET_TRUSTED_PROXY_CIDRS"))
+	if err != nil {
+		return config{}, err
+	}
+	if expiryInterval < 0 {
+		return config{}, fmt.Errorf("GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL must not be negative")
+	}
+	if emailWorkerInterval < 0 {
+		return config{}, fmt.Errorf("GOMEET_EMAIL_WORKER_INTERVAL must not be negative")
+	}
+	if emailWorkerBatchSize <= 0 || emailWorkerBatchSize > maxEmailWorkerBatchSize {
+		return config{}, fmt.Errorf("GOMEET_EMAIL_WORKER_BATCH_SIZE must be between 1 and %d", maxEmailWorkerBatchSize)
 	}
 	if emailDeliveryStaleTimeout <= 0 {
 		return config{}, fmt.Errorf("GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT must be greater than 0")
@@ -454,17 +510,20 @@ func configFromEnv() (config, error) {
 	}
 
 	config := config{
+		Environment:                      environment,
 		Addr:                             envOrDefault("GOMEET_ADDR", ":8080"),
 		DatabasePath:                     envOrDefault("GOMEET_DB_PATH", "gomeet.db"),
 		PublicURL:                        publicURL,
-		SecureCookies:                    os.Getenv("GOMEET_SECURE_COOKIES") == "true",
+		SecureCookies:                    secureCookies,
+		HTTPSetupEnabled:                 httpSetupEnabled,
 		PendingPaidBookingExpiryInterval: expiryInterval,
-		EmailWorkerDisabled:              os.Getenv("GOMEET_EMAIL_WORKER_DISABLED") == "true",
+		EmailWorkerDisabled:              emailWorkerDisabled,
 		EmailWorkerInterval:              emailWorkerInterval,
 		EmailWorkerBatchSize:             emailWorkerBatchSize,
 		EmailDeliveryStaleTimeout:        emailDeliveryStaleTimeout,
 		CalendarSyncInterval:             calendarSyncInterval,
 		CalendarFreshnessThreshold:       calendarFreshnessThreshold,
+		TrustedProxyCIDRs:                trustedProxyCIDRs,
 	}
 	if strings.HasPrefix(config.PublicURL, "https://") && !config.SecureCookies {
 		return config, fmt.Errorf("GOMEET_SECURE_COOKIES must be true when GOMEET_PUBLIC_URL uses https")
@@ -477,36 +536,94 @@ func configFromEnv() (config, error) {
 		"GOMEET_SMTP_PASSWORD": os.Getenv("GOMEET_SMTP_PASSWORD"),
 		"GOMEET_SMTP_FROM":     os.Getenv("GOMEET_SMTP_FROM"),
 	}
-	if !anySet(smtpValues) {
-		return config, nil
-	}
-	for name, value := range smtpValues {
-		if value == "" {
-			return config, fmt.Errorf("%s is required when SMTP is configured", name)
+	if anySet(smtpValues) {
+		for _, name := range []string{"GOMEET_SMTP_HOST", "GOMEET_SMTP_PORT", "GOMEET_SMTP_FROM"} {
+			if strings.TrimSpace(smtpValues[name]) == "" {
+				return config, fmt.Errorf("%s is required when SMTP is configured", name)
+			}
 		}
+		if (smtpValues["GOMEET_SMTP_USERNAME"] == "") != (smtpValues["GOMEET_SMTP_PASSWORD"] == "") {
+			return config, fmt.Errorf("GOMEET_SMTP_USERNAME and GOMEET_SMTP_PASSWORD must be supplied together")
+		}
+
+		port, err := strconv.Atoi(strings.TrimSpace(smtpValues["GOMEET_SMTP_PORT"]))
+		if err != nil {
+			return config, fmt.Errorf("parse GOMEET_SMTP_PORT: %w", err)
+		}
+		config.SMTP = email.SMTPConfig{
+			Host:       smtpValues["GOMEET_SMTP_HOST"],
+			Port:       port,
+			Username:   smtpValues["GOMEET_SMTP_USERNAME"],
+			Password:   smtpValues["GOMEET_SMTP_PASSWORD"],
+			From:       smtpValues["GOMEET_SMTP_FROM"],
+			RequireTLS: smtpRequireTLS,
+		}
+		if err := config.SMTP.Validate(); err != nil {
+			return config, err
+		}
+		config.SMTPEnabled = true
 	}
 
-	port, err := strconv.Atoi(smtpValues["GOMEET_SMTP_PORT"])
-	if err != nil {
-		return config, fmt.Errorf("parse GOMEET_SMTP_PORT: %w", err)
+	if config.Environment == productionEnvironment {
+		if !strings.HasPrefix(config.PublicURL, "https://") {
+			return config, fmt.Errorf("GOMEET_PUBLIC_URL must be configured with HTTPS in production")
+		}
+		if !config.SecureCookies {
+			return config, fmt.Errorf("GOMEET_SECURE_COOKIES must be true in production")
+		}
+		if config.HTTPSetupEnabled {
+			return config, fmt.Errorf("GOMEET_HTTP_SETUP_ENABLED must be false in production")
+		}
+		if !config.SMTPEnabled {
+			return config, fmt.Errorf("GOMEET_SMTP_HOST, GOMEET_SMTP_PORT, and GOMEET_SMTP_FROM are required in production")
+		}
+		if !config.SMTP.RequireTLS {
+			return config, fmt.Errorf("GOMEET_SMTP_REQUIRE_TLS must be true in production")
+		}
+		if config.EmailWorkerDisabled {
+			return config, fmt.Errorf("GOMEET_EMAIL_WORKER_DISABLED must be false in production")
+		}
+		if config.EmailWorkerInterval <= 0 {
+			return config, fmt.Errorf("GOMEET_EMAIL_WORKER_INTERVAL must be greater than 0 in production")
+		}
+		if config.PendingPaidBookingExpiryInterval <= 0 {
+			return config, fmt.Errorf("GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL must be greater than 0 in production")
+		}
+		if config.CalendarSyncInterval <= 0 {
+			return config, fmt.Errorf("GOMEET_CALENDAR_SYNC_INTERVAL must be greater than 0 in production")
+		}
+		if config.CalendarSyncInterval > 24*time.Hour {
+			return config, fmt.Errorf("GOMEET_CALENDAR_SYNC_INTERVAL must not exceed 24h in production")
+		}
+		if len(config.TrustedProxyCIDRs) == 0 {
+			return config, fmt.Errorf("GOMEET_TRUSTED_PROXY_CIDRS must include at least one CIDR in production")
+		}
 	}
-	config.SMTP = email.SMTPConfig{
-		Host:     smtpValues["GOMEET_SMTP_HOST"],
-		Port:     port,
-		Username: smtpValues["GOMEET_SMTP_USERNAME"],
-		Password: smtpValues["GOMEET_SMTP_PASSWORD"],
-		From:     smtpValues["GOMEET_SMTP_FROM"],
-	}
-	if err := config.SMTP.Validate(); err != nil {
-		return config, err
-	}
-	config.SMTPEnabled = true
 
 	return config, nil
 }
 
+func parseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+
+	parts := strings.Split(value, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		prefix, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, fmt.Errorf("parse GOMEET_TRUSTED_PROXY_CIDRS entry %q: %w", part, err)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
+}
+
 func parsePublicURL(value string) (string, error) {
-	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return "", nil
 	}
@@ -517,11 +634,17 @@ func parsePublicURL(value string) (string, error) {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return "", fmt.Errorf("GOMEET_PUBLIC_URL must use http or https")
 	}
-	if parsed.RawQuery != "" || parsed.Fragment != "" {
+	if parsed.User != nil {
+		return "", fmt.Errorf("GOMEET_PUBLIC_URL must not include userinfo")
+	}
+	if path := parsed.EscapedPath(); path != "" && path != "/" {
+		return "", fmt.Errorf("GOMEET_PUBLIC_URL must not include a non-root path")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(value, "#") {
 		return "", fmt.Errorf("GOMEET_PUBLIC_URL must not include query or fragment")
 	}
 
-	return value, nil
+	return strings.TrimSuffix(value, "/"), nil
 }
 
 func emailSender(config config) (email.Sender, error) {
@@ -549,6 +672,21 @@ func envOrDefault(name, fallback string) string {
 	}
 
 	return value
+}
+
+func boolEnvOrDefault(name string, fallback bool) (bool, error) {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return fallback, nil
+	}
+	switch value {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s must be true or false", name)
+	}
 }
 
 func durationEnvOrDefault(name string, fallback time.Duration) (time.Duration, error) {

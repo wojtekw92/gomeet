@@ -52,7 +52,7 @@ Calendar integration uses periodic reads from private iCal URLs. It does not pro
 - The app should listen on localhost or a private container network behind Caddy, Nginx, Traefik, or another HTTPS reverse proxy.
 - `GOMEET_PUBLIC_URL` is the single canonical public origin for one instance.
 - Redirect additional hostnames to the canonical origin. Per-workspace custom domains and multiple active canonical origins on one instance are not supported.
-- GoMeet does not trust forwarded client IPs for rate limiting; authoritative per-client limits belong at the edge.
+- `GOMEET_TRUSTED_PROXY_CIDRS` identifies immediate proxy peers whose `X-Forwarded-For` chains may be used for in-process per-client rate limiting; edge limits remain authoritative.
 - Persist and back up the SQLite database safely with WAL awareness or SQLite online backup.
 
 ## Verification

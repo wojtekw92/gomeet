@@ -29,4 +29,6 @@ Manual payments are not a placeholder for broken checkout. In private beta, they
 
 Calendar sources are operator-controlled, while enabled iCal feeds sync automatically on startup and at a configurable interval. GoMeet shows worker and source health in the admin UI, retains Sync now for immediate verification, and rejects unsupported recurrence rules rather than guessing. It does not promise OAuth calendar access, provider push notifications, or automatic calendar writes.
 
+Public booking windows are capped at 365 days. Automatic and manual calendar imports cover the same one-year horizon so GoMeet does not offer public slots beyond its imported conflict coverage.
+
 GoMeet assumes a self-hosted operator model. The operator is responsible for HTTPS, SMTP, backups, admin access, calendar source freshness, manual payment checks, and deciding when a beta deployment is ready for real invitees.

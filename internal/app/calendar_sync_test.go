@@ -8,8 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"gomeet/internal/booking"
 	"gomeet/internal/calendar"
 )
+
+func TestCalendarSyncHorizonMatchesBookingHorizon(t *testing.T) {
+	if calendarSyncHorizon != booking.MaxBookingHorizon+24*time.Hour {
+		t.Fatalf("calendarSyncHorizon = %v, want booking horizon plus safety margin", calendarSyncHorizon)
+	}
+}
 
 func TestSyncEnabledCalendarsContinuesAfterSourceFailure(t *testing.T) {
 	now := time.Date(2026, time.July, 27, 9, 0, 0, 0, time.UTC)
@@ -52,6 +59,54 @@ func TestStartCalendarSyncRunsImmediatelyAndStops(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatalf("calendar sync worker did not stop")
+	}
+}
+
+func TestStartCalendarSyncCancellationPreservesFailureStateAndStopsIteration(t *testing.T) {
+	previousFailureAt := time.Date(2026, time.July, 26, 9, 0, 0, 0, time.UTC)
+	first := calendar.Source{
+		UID:            "first",
+		HostUserUID:    "alice",
+		Name:           "first",
+		URL:            "https://example.com/first.ics",
+		Enabled:        true,
+		LastSyncAt:     previousFailureAt,
+		LastSyncResult: "previous failure",
+	}
+	repo := &calendarSyncTestRepository{
+		sources: []calendar.Source{
+			first,
+			{UID: "second", HostUserUID: "alice", Name: "second", URL: "https://example.com/second.ics", Enabled: true},
+		},
+		failures: map[string]calendar.Source{"first": first},
+	}
+	client := &cancelAwareCalendarSyncClient{started: make(chan string, 2)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := StartCalendarSync(ctx, repo, client, time.Hour, nil)
+
+	select {
+	case uid := <-client.started:
+		if uid != "first" {
+			t.Fatalf("first fetched source = %q, want first", uid)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("calendar fetch did not start")
+	}
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatalf("calendar sync worker did not stop after fetch cancellation")
+	}
+	if failure := repo.failures["first"]; failure.LastSyncAt != previousFailureAt || failure.LastSyncResult != "previous failure" {
+		t.Fatalf("first failure = %#v, want previous failure preserved", failure)
+	}
+	if _, ok := repo.failures["second"]; ok {
+		t.Fatalf("second source was recorded as failed after cancellation")
+	}
+	if len(client.fetched) != 1 || client.fetched[0] != "first" {
+		t.Fatalf("fetched sources = %v, want only first", client.fetched)
 	}
 }
 
@@ -100,4 +155,16 @@ func (c calendarSyncTestClient) FetchCalendar(_ context.Context, source calendar
 		return nil, err
 	}
 	return c.data[source.UID], nil
+}
+
+type cancelAwareCalendarSyncClient struct {
+	started chan string
+	fetched []string
+}
+
+func (c *cancelAwareCalendarSyncClient) FetchCalendar(ctx context.Context, source calendar.Source) ([]byte, error) {
+	c.fetched = append(c.fetched, source.UID)
+	c.started <- source.UID
+	<-ctx.Done()
+	return nil, ctx.Err()
 }

@@ -3,10 +3,12 @@ document.addEventListener("DOMContentLoaded", function () {
     window.htmx.config.globalViewTransitions = true;
   }
   initializeAvailabilityEditor(document);
+  localizeBookingTimes(document);
 });
 
 document.addEventListener("htmx:afterSettle", function () {
   initializeAvailabilityEditor(document);
+  localizeBookingTimes(document);
 });
 
 let activeAvailabilityDrag = null;
@@ -113,6 +115,7 @@ document.addEventListener("click", async function (event) {
     }
   }
   restoreGuestEmails(target, guestEmails);
+  localizeBookingTimes(target);
   focusUpdatedCalendar(target);
   window.history.replaceState(null, "", link.href);
 });
@@ -136,6 +139,7 @@ document.addEventListener("htmx:afterSwap", function (event) {
     return;
   }
   restoreBookingFields(event.detail.target, window.gomeetCalendarState || {});
+  localizeBookingTimes(event.detail.target);
   focusUpdatedCalendar(event.detail.target);
 });
 
@@ -219,6 +223,88 @@ function updateSelectedSlotText(form, slot) {
   }
   for (const target of form.querySelectorAll("[data-selected-time]")) {
     target.textContent = slot.dataset.slotTime || "-";
+  }
+}
+
+function localizeBookingTimes(root) {
+  const timezone = browserTimezone();
+  if (!timezone) {
+    return;
+  }
+
+  const dateFormatter = new Intl.DateTimeFormat(undefined, {
+    timeZone: timezone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const timeFormatter = new Intl.DateTimeFormat(undefined, {
+    timeZone: timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+
+  for (const target of root.querySelectorAll("[data-booking-timezone]")) {
+    target.textContent = timezone;
+  }
+  for (const copy of root.querySelectorAll("[data-event-timezone]")) {
+    const note = copy.querySelector("[data-event-date-timezone]");
+    if (note) {
+      note.hidden = copy.dataset.eventTimezone === timezone;
+    }
+  }
+
+  for (const slot of root.querySelectorAll("input[name='start_at'][data-slot-start][data-slot-end]")) {
+    const start = new Date(slot.dataset.slotStart);
+    const end = new Date(slot.dataset.slotEnd);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      continue;
+    }
+
+    const date = dateFormatter.format(start);
+    const startTime = timeFormatter.format(start);
+    const endTime = timeFormatter.format(end);
+    slot.dataset.slotDate = date;
+    slot.dataset.slotTime = `${startTime} - ${endTime}`;
+    slot.setAttribute("aria-label", `${date}, ${startTime} to ${endTime}, ${timezone}`);
+
+    const label = slot.closest("label");
+    const startLabel = label?.querySelector(".slot-time, .compact-slot-time");
+    const endLabel = label?.querySelector(".slot-end");
+    if (startLabel) {
+      startLabel.textContent = startTime;
+    }
+    if (endLabel) {
+      endLabel.textContent = endTime;
+    }
+  }
+
+  for (const selector of root.querySelectorAll(".day-slots")) {
+    const firstSlot = selector.querySelector("input[name='start_at'][data-slot-date]");
+    const heading = selector.querySelector(".calendar-head h2");
+    const legend = selector.querySelector("[data-slot-legend]");
+    if (firstSlot && heading) {
+      heading.textContent = firstSlot.dataset.slotDate;
+    }
+    if (firstSlot && legend) {
+      legend.textContent = `Available times for ${firstSlot.dataset.slotDate} in ${timezone}`;
+    }
+  }
+
+  for (const form of root.querySelectorAll("[data-booking-flow]")) {
+    const selected = form.querySelector("input[name='start_at']:checked");
+    if (selected) {
+      updateSelectedSlotText(form, selected);
+    }
+  }
+}
+
+function browserTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {
+    return "";
   }
 }
 

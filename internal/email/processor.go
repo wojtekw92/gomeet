@@ -47,13 +47,30 @@ func (p Processor) Process(ctx context.Context, now time.Time, limit int) (int, 
 
 	processed := 0
 	var processingErrors []error
-	for _, delivery := range deliveries {
+	for i, delivery := range deliveries {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			for _, claimed := range deliveries[i:] {
+				if err := p.repo.ReleaseEmailDelivery(claimed.ID); err != nil {
+					processingErrors = append(processingErrors, fmt.Errorf("release email delivery %d after worker cancellation: %w", claimed.ID, err))
+				}
+			}
+			return processed, errors.Join(processingErrors...)
+		}
+
 		attempts := delivery.Attempts + 1
 		maxAttempts := defaultMaxAttempts
 		if delivery.MaxAttempts > 0 {
 			maxAttempts = delivery.MaxAttempts
 		}
 		if sendErr := p.sender.Send(ctx, delivery.Message); sendErr != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(sendErr, ctxErr) {
+				for _, claimed := range deliveries[i:] {
+					if err := p.repo.ReleaseEmailDelivery(claimed.ID); err != nil {
+						processingErrors = append(processingErrors, fmt.Errorf("release email delivery %d after worker cancellation: %w", claimed.ID, err))
+					}
+				}
+				return processed, errors.Join(processingErrors...)
+			}
 			if attempts >= maxAttempts {
 				if err := p.repo.MarkEmailDeliveryFailed(delivery.ID, sendErr.Error(), now); err != nil {
 					processingErrors = append(processingErrors, fmt.Errorf("email delivery %d to %s send failed (%v), then mark failed failed: %w", delivery.ID, delivery.Recipient, sendErr, err))
