@@ -87,3 +87,34 @@ type fakeClient struct {
 func (c fakeClient) FetchCalendar(_ context.Context, source Source) ([]byte, error) {
 	return c.calendars[source.UID], nil
 }
+
+func TestSyncServiceSkipsEventsWrittenByGoMeet(t *testing.T) {
+	client := fakeClient{calendars: map[string][]byte{
+		"google": []byte("BEGIN:VCALENDAR\n" +
+			"BEGIN:VEVENT\n" +
+			"UID:gomeet0123456789abcdef0123456789abcdef@google.com\n" +
+			"DTSTART:20260615T090000Z\n" +
+			"DTEND:20260615T093000Z\n" +
+			"END:VEVENT\n" +
+			"BEGIN:VEVENT\n" +
+			"UID:real-meeting@google.com\n" +
+			"DTSTART:20260615T100000Z\n" +
+			"DTEND:20260615T110000Z\n" +
+			"END:VEVENT\n" +
+			"END:VCALENDAR\n"),
+	}}
+	service := NewSyncService(client)
+
+	result, err := service.Sync(context.Background(), SyncRequest{
+		Sources: []Source{{UID: "google"}},
+		From:    time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC),
+		Until:   time.Date(2026, time.June, 16, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Sync returned error: %v", err)
+	}
+
+	if len(result.Busy) != 1 || result.Busy[0].EventUID != "real-meeting@google.com" {
+		t.Fatalf("busy = %#v, want only the real meeting", result.Busy)
+	}
+}

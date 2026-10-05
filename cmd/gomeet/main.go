@@ -22,7 +22,9 @@ import (
 	"gomeet/internal/app"
 	"gomeet/internal/auth"
 	"gomeet/internal/calendar"
+	"gomeet/internal/calendarwrite"
 	"gomeet/internal/email"
+	"gomeet/internal/google"
 	"gomeet/internal/sqlite"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -57,6 +59,7 @@ type config struct {
 	CalendarSyncInterval             time.Duration
 	CalendarFreshnessThreshold       time.Duration
 	TrustedProxyCIDRs                []netip.Prefix
+	GoogleOAuth                      google.OAuthConfig
 }
 
 func main() {
@@ -115,6 +118,7 @@ func main() {
 		CalendarSyncLastRun:              status.lastCalendarRun,
 		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
 		TrustedProxyCIDRs:                config.TrustedProxyCIDRs,
+		GoogleOAuth:                      config.GoogleOAuth,
 	})
 	if err != nil {
 		log.Fatalf("create handler: %v", err)
@@ -131,6 +135,16 @@ func main() {
 		ICal:   calendar.ICalFetcher{Client: calendarHTTPClient},
 		CalDAV: calendar.CalDAVFetcher{Client: calendarHTTPClient},
 	}, config.CalendarSyncInterval, status.recordCalendarRun)
+	var googleWriter app.CalendarWriter
+	if config.GoogleOAuth.Configured() {
+		googleWriter = google.Writer{Repo: repo, OAuth: config.GoogleOAuth, PublicURL: config.PublicURL}
+	}
+	googleWriterDone := app.StartCalendarWriter(ctx, "google", googleWriter, calendarwrite.Interval)
+	caldavWriterDone := app.StartCalendarWriter(ctx, "caldav", calendar.CalDAVWriter{
+		Repo:      repo,
+		Client:    calendar.CalDAVClient{Client: calendarHTTPClient},
+		PublicURL: config.PublicURL,
+	}, calendarwrite.Interval)
 
 	log.Printf("listening on %s", config.Addr)
 	err = runHTTPServer(ctx, server)
@@ -138,6 +152,8 @@ func main() {
 	<-expiryDone
 	<-emailWorkerDone
 	<-calendarWorkerDone
+	<-googleWriterDone
+	<-caldavWriterDone
 	if err != nil {
 		log.Fatalf("serve http: %v", err)
 	}
@@ -524,6 +540,13 @@ func configFromEnv() (config, error) {
 		CalendarSyncInterval:             calendarSyncInterval,
 		CalendarFreshnessThreshold:       calendarFreshnessThreshold,
 		TrustedProxyCIDRs:                trustedProxyCIDRs,
+	}
+	config.GoogleOAuth = google.OAuthConfig{
+		ClientID:     strings.TrimSpace(os.Getenv("GOMEET_GOOGLE_CLIENT_ID")),
+		ClientSecret: strings.TrimSpace(os.Getenv("GOMEET_GOOGLE_CLIENT_SECRET")),
+	}
+	if (config.GoogleOAuth.ClientID == "") != (config.GoogleOAuth.ClientSecret == "") {
+		return config, fmt.Errorf("GOMEET_GOOGLE_CLIENT_ID and GOMEET_GOOGLE_CLIENT_SECRET must be supplied together")
 	}
 	if strings.HasPrefix(config.PublicURL, "https://") && !config.SecureCookies {
 		return config, fmt.Errorf("GOMEET_SECURE_COOKIES must be true when GOMEET_PUBLIC_URL uses https")

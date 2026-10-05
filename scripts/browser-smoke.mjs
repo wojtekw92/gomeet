@@ -578,11 +578,10 @@ async function smokeAdminUsersPage(page) {
   await page.waitForExpr(`location.pathname === "/app/pages/browser-team/workspace"`, "workspace switched");
   await assert(page, `document.querySelector("[data-workspace-switcher] > summary").textContent.includes("Browser Team")`, "selected workspace shown in switcher");
 
-  await page.eval(`document.querySelector(".workspace-admin-menu > summary").click()`);
-  await page.eval(`document.querySelector('.workspace-admin-menu a[href^="/admin/users"]').click()`);
+  await page.eval(`document.querySelector('.app-header .admin-nav a[href^="/admin/users"]').click()`);
   await page.waitForExpr(`document.querySelector("[data-admin-users-page]")`, "workspace-aware users page");
   await assert(page, `document.querySelector('.admin-nav a[href="/app/pages/browser-team/workspace"]')`, "admin navigation preserves workspace");
-  await clickLinkText(page, "Workspaces");
+  await clickLinkText(page, "Workspace");
   await page.waitForExpr(`location.pathname === "/app/pages/browser-team/workspace"`, "admin returned to selected workspace");
 
   await page.navigate(`${baseURL}/admin/users?workspace=default`);

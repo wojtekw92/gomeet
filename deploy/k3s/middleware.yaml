@@ -1,0 +1,11 @@
+# Traefik middleware that redirects plain HTTP to HTTPS. Referenced from ingress.yaml.
+# Requires Traefik's CRDs (bundled with k3s). On older k3s releases that ship
+# Traefik < 2.10, use apiVersion traefik.containo.us/v1alpha1 instead.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true

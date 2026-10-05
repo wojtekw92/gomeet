@@ -885,7 +885,7 @@ func TestBuildBookingDetailIncludesCustomerGuestsStatusAndActions(t *testing.T) 
 	if page.CustomerName != "Ada Lovelace" || page.CustomerEmail != "ada@example.com" || page.CustomerPhone != "+48123456789" || page.Notes != "Discuss scope." {
 		t.Fatalf("customer detail = %#v", page)
 	}
-	if page.Event != "Paid Sales Intro" || page.Location != "Room 4 or https://meet.example.com/intro" || page.StatusLabel != "Pending hold" || page.PaymentStatusLabel != "Reference submitted, waiting for host confirmation" || page.PaymentExpiry != "2026-01-11 09:00" || page.PaymentReference != "transfer ABC-123" || page.PaymentInstructions != "Send a bank transfer to ACME before the hold expires." || page.CreatedAt != "2026-01-11 08:30" {
+	if page.Event != "Paid Sales Intro" || page.Location != "Room 4 or https://meet.example.com/intro" || page.StatusLabel != "Pending hold" || page.PaymentStatusLabel != "Reference submitted, waiting for host confirmation" || page.PaymentExpiry != "2026-01-11 10:00" || page.PaymentReference != "transfer ABC-123" || page.PaymentInstructions != "Send a bank transfer to ACME before the hold expires." || page.CreatedAt != "2026-01-11 09:30" {
 		t.Fatalf("booking detail = %#v", page)
 	}
 	if len(page.Guests) != 1 || page.Guests[0].Email != "grace@example.com" || page.Guests[0].Status != booking.BookingGuestStatusInvited {
@@ -894,7 +894,7 @@ func TestBuildBookingDetailIncludesCustomerGuestsStatusAndActions(t *testing.T) 
 	if !page.CanConfirm || !page.CanCancel || page.ConfirmAction != "/app/pages/sales/workspace/bookings/uid_1/confirm-payment" || page.CancelAction != "/app/pages/sales/workspace/bookings/uid_1/cancel" {
 		t.Fatalf("actions = %#v", page)
 	}
-	if len(page.PaymentEvents) != 1 || page.PaymentEvents[0].Type != "Reference submitted" || page.PaymentEvents[0].CreatedAt != "2026-01-11 08:45" {
+	if len(page.PaymentEvents) != 1 || page.PaymentEvents[0].Type != "Reference submitted" || page.PaymentEvents[0].CreatedAt != "2026-01-11 09:45" {
 		t.Fatalf("payment events = %#v", page.PaymentEvents)
 	}
 }
@@ -957,7 +957,7 @@ func TestWorkspaceBookingDetailRenderAndRoute(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Booking details", "Ada Lovelace", "ada@example.com", "Discuss scope.", "Payment reference/note", "transfer ABC-123", "grace@example.com", "invited", "Expired", "Reference submitted, waiting for host confirmation", "2026-01-11 08:30", "Payment history", "Confirm attempt", "admin_uid (admin@example.com)"} {
+	for _, want := range []string{"Booking details", "Ada Lovelace", "ada@example.com", "Discuss scope.", "Payment reference/note", "transfer ABC-123", "grace@example.com", "invited", "Expired", "Reference submitted, waiting for host confirmation", "2026-01-11 09:30", "Payment history", "Confirm attempt", "admin_uid (admin@example.com)"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("detail page missing %q: %s", want, recorder.Body.String())
 		}

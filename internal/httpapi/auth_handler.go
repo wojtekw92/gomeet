@@ -208,6 +208,17 @@ func requireAdminAPI(repo authRepository, authorize func(auth.CurrentUser, *http
 	})
 }
 
+func requireSignedIn(repo authRepository, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, ok := loadCurrentUser(r, repo)
+		if !ok {
+			http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.WithCurrentUser(r.Context(), user)))
+	})
+}
+
 func protectWorkspace(repo authRepository, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, ok := loadCurrentUser(r, repo)

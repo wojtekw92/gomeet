@@ -19,6 +19,8 @@ type adminUsersRepository interface {
 	SetUserAdmin(userUID string, isAdmin bool) error
 	DeactivateLoginUser(userUID string) error
 	EnableLoginUser(userUID, passwordHash string) error
+	LoadUserEmailByUID(uid string) (string, error)
+	ResetPassword(email, passwordHash string) error
 }
 
 func NewAdminUsersHandler(repo adminUsersRepository) http.Handler {
@@ -101,6 +103,21 @@ func handleAdminUsersPost(w http.ResponseWriter, r *http.Request, repo adminUser
 		if err == nil {
 			err = repo.EnableLoginUser(r.FormValue("user_uid"), hash)
 		}
+	case "reset_password":
+		updated = "password_reset"
+		password := r.FormValue("password")
+		if len(password) < minPasswordLength {
+			err = errText("Password must be at least 8 characters.")
+			break
+		}
+		var email, hash string
+		email, err = repo.LoadUserEmailByUID(r.FormValue("user_uid"))
+		if err == nil {
+			hash, err = auth.HashPassword(password)
+		}
+		if err == nil {
+			err = repo.ResetPassword(email, hash)
+		}
 	default:
 		err = errText("Choose a valid admin action.")
 	}
@@ -138,6 +155,7 @@ func renderAdminUsers(w http.ResponseWriter, r *http.Request, repo adminUsersRep
 	workspaceSlug := adminUsersWorkspaceSlug(pages, r.URL.Query().Get("workspace"))
 	page.WorkspaceURL = "/app/pages/" + url.PathEscape(workspaceSlug) + "/workspace"
 	page.StatusURL = "/admin/status?workspace=" + url.QueryEscape(workspaceSlug)
+	page.UsersURL = "/admin/users?workspace=" + url.QueryEscape(workspaceSlug)
 	page.ActionURL = "/admin/users?workspace=" + url.QueryEscape(workspaceSlug)
 	if currentUser, ok := auth.CurrentUserFromContext(r.Context()); ok {
 		page.CurrentUserUID = currentUser.UID
@@ -187,6 +205,8 @@ func adminUsersSuccessMessage(updated string) string {
 		return "Global access updated."
 	case "user_removed":
 		return "User removed. Their booking history is preserved."
+	case "password_reset":
+		return "Password updated. The user was signed out everywhere and must use the new password."
 	case "login_enabled":
 		return "Login enabled. The user can now sign in with their email and temporary password."
 	case "settings_saved", "1":

@@ -2,11 +2,13 @@
 
 GoMeet is a self-hosted booking app for small operators who want simple scheduling, private customer data, and human-controlled paid bookings without a SaaS account in the middle.
 
-It is built for private beta use by consultants, service providers, tutors, clinics, and small teams that can operate their own instance and are comfortable confirming payments manually. GoMeet is not a fit yet if you need hosted onboarding, Stripe checkout, OAuth calendar login, automatic team routing, marketplace workflows, or a no-admin self-serve product.
+It is built for private beta use by consultants, service providers, tutors, clinics, and small teams that can operate their own instance and are comfortable confirming payments manually. GoMeet is not a fit yet if you need hosted onboarding, Stripe checkout, Microsoft 365 calendar sign-in, automatic team routing, marketplace workflows, or a no-admin self-serve product.
 
 The core promise is a boring, understandable booking system: publish event links, collect booking details, block busy time from configured iCal sources, send email notifications through your SMTP provider, and keep the data in SQLite under your control.
 
 See `docs/PRODUCT.md` for the private beta positioning, intended users, and current boundaries.
+
+See `docs/HANDOVER.md` for the current release baseline, passed evidence, production prerequisites, and next deployment steps.
 
 ## Development
 
@@ -60,6 +62,7 @@ The email worker sends queued messages through SMTP with a bounded 30 second tim
 
 - For day-to-day beta operations, use `docs/OPERATOR_GUIDE.md` for the concise guide to first admin setup, event creation, sharing links, free and manual paid bookings, calendar sync, email/status checks, backups, and limitations.
 - See `docs/PRODUCTION.md` for practical operator notes, including systemd deployment, HTTPS reverse proxy setup, SQLite backup/restore, SMTP troubleshooting, and runbooks.
+- To deploy on k3s/Kubernetes, see `docs/K3S.md` (manifests in `deploy/k3s/`, `kubectl apply -k deploy/k3s/`).
 - See `CONTEXT.md` for the current implementation boundaries, architecture, operational assumptions, and verification commands.
 - Set `GOMEET_ENV=production`; unknown values are rejected at startup.
 - Before exposing the service through a reverse proxy or publishing its DNS, bootstrap the first admin with `gomeet bootstrap-admin`; production does not serve `/setup`.
@@ -97,7 +100,8 @@ Release checklist:
 Known limitations:
 
 - Payments are manual by design for private beta. GoMeet can hold a slot, show payment instructions, collect a customer reference, and let an authenticated admin confirm payment, but it does not verify bank transfer, cash, invoice, BLIK, card, or other external settlement automatically.
-- Calendar sync uses private iCal URLs rather than live OAuth calendar integration. Enabled sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL` (`15m` by default), with manual Sync now controls for immediate verification. It expands a bounded recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports worker health and sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default).
+- Confirmed bookings can be added to each host's calendar through Google Calendar (`docs/GOOGLE_CALENDAR.md`), any CalDAV calendar such as iCloud, Fastmail, or Nextcloud, or calendar invites in booking emails (`docs/CALDAV_AND_INVITES.md`).
+- Calendar busy-time sync uses private iCal URLs rather than live OAuth calendar integration. Enabled sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL` (`15m` by default), with manual Sync now controls for immediate verification. It expands a bounded recurrence subset inside the sync range; unsupported RRULE parts are rejected with clear sync errors. `/admin/status` reports worker health and sources that never synced successfully, failed most recently, or are older than `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD` (`24h` by default).
 - There is no Playwright/Selenium/Cypress suite; use the dependency-free Chrome smoke runner when Chrome is available, or the manual checklist in `docs/BROWSER_SMOKE.md`.
 
 In development, create the first admin either in the browser at `/setup` or from the CLI. In production, run the CLI command before proxy or DNS exposure because `/setup` is disabled. Generate a unique strong password with a password manager, replace the placeholder, and do not use it literally:
@@ -119,7 +123,7 @@ Use `/admin/status` as the guided first-run checklist. The default workspace als
 - Configure SMTP, create a short test event, and make one test booking to confirm the invitee confirmation email arrives.
 - Open `/app/pages/default/workspace`, create the first event, and verify the public booking page opens with the right name, timezone, and instructions.
 - Copy the public booking URL from the event card, open it in a signed-out/private browser, and book one test slot as an invitee.
-- Add and enable an iCal source in the workspace calendar sync panel if external busy time should block availability, then use `Sync now` to verify it immediately.
+- Add and enable an iCal source in the workspace calendar sync panel if external busy time should block availability, then use `Sync now` to verify it immediately. Google Calendar can use **Integrate calendar → Secret address in iCal format**; treat that URL as a password.
 - If any event is paid, book a paid test slot, submit a payment reference as the invitee, and confirm the manual payment from the booking detail page.
 - Return to `/admin/status`; the first-run checklist should show what is done and what still needs operator verification.
 

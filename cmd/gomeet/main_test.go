@@ -877,3 +877,29 @@ func setProductionConfigEnv(t *testing.T) {
 	t.Setenv("GOMEET_HTTP_SETUP_ENABLED", "false")
 	t.Setenv("GOMEET_SMTP_REQUIRE_TLS", "true")
 }
+
+func TestConfigFromEnvReadsGoogleCalendarCredentials(t *testing.T) {
+	setProductionConfigEnv(t)
+	t.Setenv("GOMEET_GOOGLE_CLIENT_ID", "client-1")
+	t.Setenv("GOMEET_GOOGLE_CLIENT_SECRET", "secret-1")
+
+	config, err := configFromEnv()
+	if err != nil {
+		t.Fatalf("configFromEnv returned error: %v", err)
+	}
+
+	if !config.GoogleOAuth.Configured() || config.GoogleOAuth.ClientID != "client-1" {
+		t.Fatalf("GoogleOAuth = %+v", config.GoogleOAuth)
+	}
+}
+
+func TestConfigFromEnvRequiresGoogleCredentialsTogether(t *testing.T) {
+	setProductionConfigEnv(t)
+	t.Setenv("GOMEET_GOOGLE_CLIENT_ID", "client-1")
+	t.Setenv("GOMEET_GOOGLE_CLIENT_SECRET", "")
+
+	_, err := configFromEnv()
+	if err == nil || !strings.Contains(err.Error(), "GOMEET_GOOGLE_CLIENT_SECRET") {
+		t.Fatalf("configFromEnv error = %v, want google credentials error", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gomeet/internal/email"
+	"gomeet/internal/google"
 	"gomeet/internal/httpapi"
 	"gomeet/internal/sqlite"
 )
@@ -30,6 +31,7 @@ type Config struct {
 	CalendarSyncLastRun              func() time.Time
 	CalendarFreshnessThreshold       time.Duration
 	TrustedProxyCIDRs                []netip.Prefix
+	GoogleOAuth                      google.OAuthConfig
 }
 
 func NewHandler(db *sql.DB) (http.Handler, error) {
@@ -67,5 +69,6 @@ func NewHandlerWithConfig(db *sql.DB, config Config) (http.Handler, error) {
 		CalendarSyncLastRun:              config.CalendarSyncLastRun,
 		CalendarFreshnessThreshold:       config.CalendarFreshnessThreshold,
 		TrustedProxyCIDRs:                config.TrustedProxyCIDRs,
+		GoogleOAuth:                      config.GoogleOAuth,
 	}), nil
 }

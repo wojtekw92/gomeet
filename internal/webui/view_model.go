@@ -67,6 +67,10 @@ type Workspace struct {
 	ScheduledPrevURL  string
 	ScheduledUpcoming string
 	Calendar          CalendarSync
+	Google            GoogleCalendar
+	CalDAV            CalDAVPanel
+	Invites           InvitePanel
+	CalendarWrites    bool
 	CanManageAdmin    bool
 }
 
@@ -115,6 +119,7 @@ type EventCard struct {
 }
 
 type EventFormPage struct {
+	Nav             AppNav
 	PageSlug        string
 	Title           string
 	Action          string
@@ -204,6 +209,7 @@ type ScheduledDay struct {
 }
 
 type BookingDetailPage struct {
+	Nav                 AppNav
 	PageSlug            string
 	UID                 string
 	Event               string
@@ -398,6 +404,7 @@ type BookingCancelPage struct {
 	HasPayment                bool
 	PaymentExpiry             string
 	PaymentReference          string
+	PaymentInstructions       string
 	ContextCopy               string
 	PolicyCopy                string
 	ContactCopy               string
@@ -449,6 +456,7 @@ type AdminUsersPage struct {
 	MembershipCount int
 	CurrentUserUID  string
 	WorkspaceURL    string
+	UsersURL        string
 	StatusURL       string
 	ActionURL       string
 	Form            AdminUsersForm
@@ -523,6 +531,7 @@ type AdminStatusPage struct {
 	BuildInfo               string
 	PublicURLStatus         string
 	SecureCookiesStatus     string
+	GoogleCalendarStatus    string
 	SMTPStatus              string
 	EmailTestRecipient      string
 	ProductionWarnings      []string
@@ -1115,7 +1124,7 @@ func BuildBookingDetail(repo Repository, pageSlug, uid string) (BookingDetailPag
 	paymentEvents := make([]PaymentEventDetail, 0, len(events))
 	for _, event := range events {
 		paymentEvents = append(paymentEvents, PaymentEventDetail{
-			CreatedAt: formatTime(event.CreatedAt),
+			CreatedAt: formatInTimezone(event.CreatedAt, config.Timezone),
 			Type:      paymentEventLabel(event.Type),
 			Message:   event.Message,
 			Actor:     paymentEventActor(event),
@@ -1150,12 +1159,12 @@ func BuildBookingDetail(repo Repository, pageSlug, uid string) (BookingDetailPag
 		PaymentStatus:       saved.PaymentStatus,
 		PaymentStatusLabel:  paymentStatusLabel(saved),
 		HasPayment:          hasPayment,
-		PaymentExpiry:       paymentExpiryText(saved),
+		PaymentExpiry:       localPaymentExpiry(saved, config.Timezone),
 		PaymentReference:    fallbackString(strings.TrimSpace(saved.PaymentReference), "-"),
 		ConfirmedBy:         fallbackString(strings.TrimSpace(saved.ConfirmedBy), "-"),
-		ConfirmedAt:         formatOptionalTime(saved.ConfirmedAt),
+		ConfirmedAt:         formatInTimezone(saved.ConfirmedAt, config.Timezone),
 		PaymentInstructions: paymentInstructions,
-		CreatedAt:           formatTime(saved.CreatedAt),
+		CreatedAt:           formatInTimezone(saved.CreatedAt, config.Timezone),
 		BackURL:             "/app/pages/" + url.PathEscape(pageSlug) + "/workspace",
 		CancelAction:        pagePath + "/cancel",
 		ConfirmAction:       pagePath + "/confirm-payment",
@@ -1846,6 +1855,24 @@ func (success *BookingSuccess) ApplyPublicContext(saved booking.Booking, config 
 	success.PolicyCopy = context.PolicyCopy
 	success.ContactCopy = context.ContactCopy
 	success.Start, success.End = formatBookingTimes(saved.Start, saved.End, config.Timezone)
+	success.PaymentExpiry = localPaymentExpiry(saved, config.Timezone)
+}
+
+// formatInTimezone shows a timestamp in the event timezone, or "" when unset.
+func formatInTimezone(t time.Time, timezone string) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.In(bookingLocation(t, timezone)).Format("2006-01-02 15:04")
+}
+
+// localPaymentExpiry shows the hold deadline in the event timezone, the same
+// zone as the booking times printed next to it.
+func localPaymentExpiry(saved booking.Booking, timezone string) string {
+	if paymentExpiryText(saved) == "" {
+		return ""
+	}
+	return formatInTimezone(saved.ExpiresAt, timezone)
 }
 
 func bookingPaymentLabel(saved booking.Booking, expiry string) string {
@@ -1919,6 +1946,10 @@ func (page *BookingCancelPage) ApplyPublicContext(saved booking.Booking, config 
 	page.PolicyCopy = context.PolicyCopy
 	page.ContactCopy = context.ContactCopy
 	page.Start, page.End = formatBookingTimes(saved.Start, saved.End, config.Timezone)
+	page.PaymentExpiry = localPaymentExpiry(saved, config.Timezone)
+	if page.CanSubmitPaymentReference {
+		page.PaymentInstructions = strings.TrimSpace(config.PaymentInstructions)
+	}
 }
 
 func NewBookingReschedulePage(saved booking.Booking, token string, config booking.EventConfig, date time.Time, slots []booking.Slot, err error, rescheduled bool) BookingReschedulePage {

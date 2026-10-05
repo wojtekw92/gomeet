@@ -40,6 +40,9 @@ type HostBookingEmailData struct {
 	PaymentReference    string
 	PaymentInstructions string
 	WorkspaceURL        string
+	// Invite is an optional iCalendar invite for the host's own calendar.
+	Invite       string
+	InviteMethod string
 }
 
 func RenderBookingConfirmation(data BookingEmailData) (Message, error) {
@@ -110,11 +113,19 @@ func RenderHostBookingNotification(data HostBookingEmailData) (Message, error) {
 		status = "updated"
 	}
 
-	return Message{
+	msg := Message{
 		To:       []string{strings.TrimSpace(data.HostEmail)},
 		Subject:  fmt.Sprintf("Booking %s: %s", status, data.EventName),
 		TextBody: renderHostBookingBody(data, status),
-	}, nil
+	}
+	if data.Invite != "" {
+		msg.Attachments = []Attachment{{
+			Filename:    "booking.ics",
+			ContentType: "text/calendar; charset=utf-8; method=" + data.InviteMethod,
+			Data:        []byte(data.Invite),
+		}}
+	}
+	return msg, nil
 }
 
 func (d HostBookingEmailData) validate() error {

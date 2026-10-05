@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sort"
+
+	"gomeet/internal/calendarwrite"
 )
 
 type Client interface {
@@ -42,7 +44,14 @@ func (s SyncService) Sync(ctx context.Context, req SyncRequest) (SyncResult, err
 		if err != nil {
 			return SyncResult{}, fmt.Errorf("parse calendar %q: %w", source.UID, err)
 		}
-		busy = append(busy, parsed.Busy...)
+		for _, window := range parsed.Busy {
+			// GoMeet's own bookings already block their slots, and must stop
+			// blocking as soon as they are cancelled, not at the next import.
+			if calendarwrite.IsGoMeetEventUID(window.EventUID) {
+				continue
+			}
+			busy = append(busy, window)
+		}
 	}
 
 	sort.Slice(busy, func(i, j int) bool {

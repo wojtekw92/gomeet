@@ -651,3 +651,68 @@ func (r *recordingQueueRepository) ReleaseEmailDelivery(id int64) error {
 func (r *recordingQueueRepository) ClaimPendingEmailDeliveries(now time.Time, limit int) ([]Delivery, error) {
 	return r.deliveries, nil
 }
+
+type invitePreferenceRepository struct {
+	enabled bool
+}
+
+func (r invitePreferenceRepository) RecordEmailDeliverySent(bookingUID, kind, recipient string, sentAt time.Time) error {
+	return nil
+}
+
+func (r invitePreferenceRepository) RecordEmailDeliveryFailed(bookingUID, kind, recipient, errorText string, attemptedAt time.Time) error {
+	return nil
+}
+
+func (r invitePreferenceRepository) BookingInviteEmailsForEmail(email string) (bool, error) {
+	return r.enabled && email == "host@example.com", nil
+}
+
+func hostInviteBooking() booking.Booking {
+	start := time.Date(2026, time.January, 12, 9, 0, 0, 0, time.UTC)
+	return booking.Booking{UID: "booking_1", OrganizerEmail: "host@example.com", Sequence: 2, CustomerName: "Ada", CustomerEmail: "ada@example.com", Start: start, End: start.Add(30 * time.Minute)}
+}
+
+func TestHostNotificationAttachesInviteWhenHostOptedIn(t *testing.T) {
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, invitePreferenceRepository{enabled: true})
+
+	notifier.SendHostBookingConfirmed(context.Background(), booking.EventConfig{Name: "Intro Call", Location: "Room 4"}, hostInviteBooking(), "host@example.com", "/app/pages/sales/workspace/bookings/booking_1")
+
+	if len(sender.messages) != 1 || len(sender.messages[0].Attachments) != 1 {
+		t.Fatalf("messages = %#v, want one host message with an invite", sender.messages)
+	}
+	attachment := sender.messages[0].Attachments[0]
+	ics := string(attachment.Data)
+	for _, want := range []string{"METHOD:REQUEST", "UID:booking_1", "SEQUENCE:2", "ORGANIZER:mailto:host@example.com", "mailto:ada@example.com", "LOCATION:Room 4"} {
+		if !strings.Contains(ics, want) {
+			t.Fatalf("invite missing %q:\n%s", want, ics)
+		}
+	}
+	if !strings.Contains(attachment.ContentType, "method=REQUEST") {
+		t.Fatalf("content type = %q", attachment.ContentType)
+	}
+}
+
+func TestHostCancellationAttachesCancelInvite(t *testing.T) {
+	sender := &recordingSender{}
+	notifier := NewNotifier(sender, invitePreferenceRepository{enabled: true})
+
+	notifier.SendHostBookingCancellation(context.Background(), booking.EventConfig{Name: "Intro Call"}, hostInviteBooking(), "host@example.com", "")
+
+	if len(sender.messages) != 1 || len(sender.messages[0].Attachments) != 1 || !strings.Contains(string(sender.messages[0].Attachments[0].Data), "METHOD:CANCEL") {
+		t.Fatalf("messages = %#v, want a CANCEL invite", sender.messages)
+	}
+}
+
+func TestHostNotificationHasNoInviteByDefaultOrForPendingHolds(t *testing.T) {
+	sender := &recordingSender{}
+	NewNotifier(sender, invitePreferenceRepository{enabled: false}).SendHostBookingConfirmed(context.Background(), booking.EventConfig{Name: "Intro Call"}, hostInviteBooking(), "host@example.com", "")
+	NewNotifier(sender, invitePreferenceRepository{enabled: true}).SendHostPaidHold(context.Background(), booking.EventConfig{Name: "Intro Call"}, hostInviteBooking(), "host@example.com", "")
+
+	for _, msg := range sender.messages {
+		if len(msg.Attachments) != 0 {
+			t.Fatalf("unexpected invite attachment in %q", msg.Subject)
+		}
+	}
+}

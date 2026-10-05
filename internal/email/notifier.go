@@ -53,6 +53,12 @@ type DeliveryRepository interface {
 	RecordEmailDeliveryFailed(bookingUID, kind, recipient, errorText string, attemptedAt time.Time) error
 }
 
+// HostInvitePreferences tells whether a host wants calendar invites attached to
+// their booking notification emails. Repositories without it never attach one.
+type HostInvitePreferences interface {
+	BookingInviteEmailsForEmail(email string) (bool, error)
+}
+
 // QueueRepository persists messages for at-least-once delivery. The processor
 // sends before marking a delivery sent, so an interrupted status update may
 // cause the worker to send the same message again.
@@ -204,12 +210,67 @@ func (n Notifier) sendHostBooking(ctx context.Context, kind, status string, conf
 		PaymentInstructions: config.PaymentInstructions,
 		WorkspaceURL:        workspaceURL,
 	}
+	if method := hostInviteMethod(kind); method != "" && n.hostWantsInvites(hostEmail) {
+		data.InviteMethod = method
+		data.Invite = RenderICal(NewICalEvent(hostInviteData(config, b, hostEmail), method))
+	}
 	msg, err := RenderHostBookingNotification(data)
 	if err != nil {
 		n.recordFailed(b.UID, kind, hostEmail, err.Error(), time.Now().UTC())
 		return
 	}
 	_ = n.send(ctx, b.UID, kind, hostEmail, msg)
+}
+
+// hostInviteMethod maps a host notification to the calendar change it means.
+// Pending holds and payment references are not on the calendar yet.
+func hostInviteMethod(kind string) string {
+	switch kind {
+	case DeliveryHostBookingConfirmed, DeliveryHostPaymentConfirmed, DeliveryHostBookingRescheduled:
+		return ICalMethodRequest
+	case DeliveryHostBookingCancelled:
+		return ICalMethodCancel
+	default:
+		return ""
+	}
+}
+
+func (n Notifier) hostWantsInvites(hostEmail string) bool {
+	prefs, ok := n.repo.(HostInvitePreferences)
+	if !ok {
+		return false
+	}
+	enabled, err := prefs.BookingInviteEmailsForEmail(hostEmail)
+	if err != nil {
+		log.Printf("load booking invite preference for %s: %v", hostEmail, err)
+		return false
+	}
+	return enabled
+}
+
+// hostInviteData describes the same meeting as the invitee's invite (same UID,
+// organizer, and attendees), so calendar apps treat both as one event.
+func hostInviteData(config booking.EventConfig, b booking.Booking, hostEmail string) BookingEmailData {
+	organizerEmail := strings.TrimSpace(b.OrganizerEmail)
+	if organizerEmail == "" {
+		organizerEmail = strings.TrimSpace(config.OrganizerEmail)
+	}
+	if organizerEmail == "" {
+		organizerEmail = hostEmail
+	}
+	return BookingEmailData{
+		BookingUID:     b.UID,
+		OrganizerEmail: organizerEmail,
+		Sequence:       b.Sequence,
+		DTStamp:        time.Now().UTC(),
+		EventName:      config.Name,
+		CustomerName:   b.CustomerName,
+		CustomerEmail:  b.CustomerEmail,
+		AttendeeEmails: bookingAttendees(b),
+		Start:          b.Start,
+		End:            b.End,
+		Location:       config.Location,
+	}
 }
 
 func bookingAttendees(b booking.Booking) []string {

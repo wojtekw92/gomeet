@@ -1,0 +1,38 @@
+# Public HTTPS entry through k3s's bundled Traefik.
+#
+# TLS is issued by cert-manager through a ClusterIssuer named "letsencrypt".
+# Without cert-manager, pick one:
+#   - Existing certificate: create it with
+#       kubectl -n gomeet create secret tls gomeet-tls --cert=fullchain.pem --key=privkey.pem
+#     and remove the cert-manager.io/cluster-issuer annotation.
+#   - Traefik built-in ACME: configure a certResolver in Traefik through a k3s
+#     HelmChartConfig, remove the cert-manager annotation and the tls.secretName,
+#     and add: traefik.ingress.kubernetes.io/router.tls.certresolver: <resolver-name>
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gomeet
+  labels:
+    app.kubernetes.io/name: gomeet
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    # <namespace>-<middleware-name>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: gomeet-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - meet.example.com
+      secretName: gomeet-tls
+  rules:
+    # Must match GOMEET_PUBLIC_URL in configmap.yaml.
+    - host: meet.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gomeet
+                port:
+                  name: http

@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"gomeet/internal/booking"
 	"gomeet/internal/calendar"
 	"gomeet/internal/email"
+	"gomeet/internal/google"
 	"gomeet/internal/links"
 	"gomeet/internal/payment"
 )
@@ -25,7 +27,13 @@ func NewHandler(repo Repository) http.Handler {
 }
 
 func NewHandlerWithNotifier(repo Repository, notifier *email.Notifier, publicURL string) http.Handler {
-	return newWorkspaceHandler(repo, defaultWorkspaceCalendarClient(), notifier, publicURL)
+	return newWorkspaceHandler(repo, defaultWorkspaceCalendarClient(), defaultCalDAVClient(), notifier, publicURL, false)
+}
+
+// NewHandlerWithGoogle also shows the Google Calendar connection panel when
+// Google OAuth credentials are configured.
+func NewHandlerWithGoogle(repo Repository, notifier *email.Notifier, publicURL string, googleConfigured bool) http.Handler {
+	return newWorkspaceHandler(repo, defaultWorkspaceCalendarClient(), defaultCalDAVClient(), notifier, publicURL, googleConfigured)
 }
 
 type workspaceCalendarClient interface {
@@ -33,10 +41,10 @@ type workspaceCalendarClient interface {
 }
 
 func NewHandlerWithCalendarClient(repo Repository, calendarClient workspaceCalendarClient) http.Handler {
-	return newWorkspaceHandler(repo, calendarClient, nil, "")
+	return newWorkspaceHandler(repo, calendarClient, defaultCalDAVClient(), nil, "", false)
 }
 
-func newWorkspaceHandler(repo Repository, calendarClient workspaceCalendarClient, notifier *email.Notifier, publicURL string) http.Handler {
+func newWorkspaceHandler(repo Repository, calendarClient workspaceCalendarClient, caldavClient calendar.CalDAVClient, notifier *email.Notifier, publicURL string, googleConfigured bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pageSlug, action, eventSlug, ok := workspacePath(r.URL.Path)
 		if !ok {
@@ -46,11 +54,15 @@ func newWorkspaceHandler(repo Repository, calendarClient workspaceCalendarClient
 
 		switch action {
 		case "workspace", "preview":
-			handleWorkspace(w, r, repo, pageSlug, action == "preview", publicURL)
+			handleWorkspace(w, r, repo, pageSlug, action == "preview", publicURL, googleConfigured)
 		case "save-calendar":
-			handleWorkspaceSaveCalendar(w, r, repo, pageSlug, publicURL)
+			handleWorkspaceSaveCalendar(w, r, repo, pageSlug, publicURL, googleConfigured)
 		case "sync-calendar":
-			handleWorkspaceSyncCalendar(w, r, repo, calendarClient, pageSlug, publicURL)
+			handleWorkspaceSyncCalendar(w, r, repo, calendarClient, pageSlug, publicURL, googleConfigured)
+		case "save-caldav":
+			handleWorkspaceSaveCalDAV(w, r, repo, caldavClient, pageSlug, publicURL, googleConfigured)
+		case "save-invites":
+			handleWorkspaceSaveInvites(w, r, repo, pageSlug)
 		case "booking-detail":
 			handleWorkspaceBookingDetail(w, r, repo, pageSlug, eventSlug)
 		case "cancel-booking":
@@ -103,6 +115,7 @@ func handleWorkspaceCancelBooking(w http.ResponseWriter, r *http.Request, repo R
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		page.Nav = appNavForRequest(r.Context(), pageSlug)
 		_ = WorkspaceCancelBookingPage(page).Render(r.Context(), w)
 		return
 	}
@@ -183,10 +196,11 @@ func handleWorkspaceBookingDetail(w http.ResponseWriter, r *http.Request, repo R
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	page.Nav = appNavForRequest(r.Context(), pageSlug)
 	_ = WorkspaceBookingDetailPage(page).Render(r.Context(), w)
 }
 
-func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug string, partial bool, publicURL string) {
+func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug string, partial bool, publicURL string, googleConfigured bool) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -217,6 +231,8 @@ func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pa
 		workspace.CanManageAdmin = user.IsAdmin
 	}
 	setWorkspaceNavigation(repo, &workspace, r.Context())
+	setWorkspaceGoogleCalendar(repo, &workspace, r, googleConfigured)
+	setWorkspaceCalendarWrites(repo, &workspace, r)
 	setWorkspacePublicURLs(&workspace, r, publicURL)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -228,7 +244,7 @@ func handleWorkspace(w http.ResponseWriter, r *http.Request, repo Repository, pa
 	_ = WorkspacePage(workspace).Render(r.Context(), w)
 }
 
-func handleWorkspaceSaveCalendar(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, publicURL string) {
+func handleWorkspaceSaveCalendar(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, publicURL string, googleConfigured bool) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -270,10 +286,10 @@ func handleWorkspaceSaveCalendar(w http.ResponseWriter, r *http.Request, repo Re
 		result.Message = "Calendar sync disabled."
 	}
 
-	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result, publicURL)
+	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result, publicURL, googleConfigured)
 }
 
-func handleWorkspaceSyncCalendar(w http.ResponseWriter, r *http.Request, repo Repository, client workspaceCalendarClient, pageSlug, publicURL string) {
+func handleWorkspaceSyncCalendar(w http.ResponseWriter, r *http.Request, repo Repository, client workspaceCalendarClient, pageSlug, publicURL string, googleConfigured bool) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -309,26 +325,54 @@ func handleWorkspaceSyncCalendar(w http.ResponseWriter, r *http.Request, repo Re
 		}
 	}
 
-	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result, publicURL)
+	renderWorkspaceWithCalendarResult(w, r, repo, pageSlug, hostUserUID, result, publicURL, googleConfigured)
 }
 
-func renderWorkspaceWithCalendarResult(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, hostUserUID string, result CalendarSync, publicURL string) {
-	now := time.Now().UTC()
-	workspace, err := BuildWorkspaceForHostView(repo, pageSlug, now.AddDate(0, 0, 1), now, hostUserUID, result, r.URL.Query().Get("meetings"))
+func renderWorkspaceWithCalendarResult(w http.ResponseWriter, r *http.Request, repo Repository, pageSlug, hostUserUID string, result CalendarSync, publicURL string, googleConfigured bool) {
+	workspace, err := buildWorkspaceAfterAction(r, repo, pageSlug, hostUserUID, result, publicURL, googleConfigured)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
-		workspace.CanManageAdmin = user.IsAdmin
-	}
-	setWorkspaceNavigation(repo, &workspace, r.Context())
-	setWorkspacePublicURLs(&workspace, r, publicURL)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if result.Error != "" {
 		w.WriteHeader(http.StatusBadRequest)
 	}
 	_ = WorkspacePage(workspace).Render(r.Context(), w)
+}
+
+// buildWorkspaceAfterAction builds the full workspace page shown after a form
+// post that has to render a result instead of redirecting.
+func buildWorkspaceAfterAction(r *http.Request, repo Repository, pageSlug, hostUserUID string, result CalendarSync, publicURL string, googleConfigured bool) (Workspace, error) {
+	now := time.Now().UTC()
+	workspace, err := BuildWorkspaceForHostView(repo, pageSlug, now.AddDate(0, 0, 1), now, hostUserUID, result, r.URL.Query().Get("meetings"))
+	if err != nil {
+		return Workspace{}, err
+	}
+	if user, ok := auth.CurrentUserFromContext(r.Context()); ok {
+		workspace.CanManageAdmin = user.IsAdmin
+	}
+	setWorkspaceNavigation(repo, &workspace, r.Context())
+	setWorkspaceGoogleCalendar(repo, &workspace, r, googleConfigured)
+	setWorkspaceCalendarWrites(repo, &workspace, r)
+	setWorkspacePublicURLs(&workspace, r, publicURL)
+	return workspace, nil
+}
+
+type googleConnectionLoader interface {
+	LoadGoogleConnection(hostUserUID string) (google.Connection, bool, error)
+}
+
+func setWorkspaceGoogleCalendar(repo Repository, workspace *Workspace, r *http.Request, configured bool) {
+	loader, ok := repo.(googleConnectionLoader)
+	if !configured || !ok {
+		return
+	}
+	connection, found, err := loader.LoadGoogleConnection(currentUserUID(r.Context()))
+	workspace.Google = BuildGoogleCalendar(workspace.PageSlug, connection, found, r.URL.Query().Get("google"))
+	if err != nil {
+		workspace.Google.Error = "Could not load the Google Calendar connection."
+	}
 }
 
 func setWorkspacePublicURLs(workspace *Workspace, r *http.Request, configuredURL string) {
@@ -426,6 +470,7 @@ func handleNewEventForm(w http.ResponseWriter, r *http.Request, pageSlug string)
 
 	page := NewEventFormPage(pageSlug, booking.EventConfig{PageSlug: pageSlug, HostUserUID: currentUserUID(r.Context())}, "/app/pages/"+url.PathEscape(pageSlug)+"/workspace/events")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	page.Nav = appNavForRequest(r.Context(), pageSlug)
 	_ = EventConfigFormPage(page).Render(r.Context(), w)
 }
 
@@ -443,6 +488,7 @@ func handleEditEventForm(w http.ResponseWriter, r *http.Request, repo Repository
 	}
 	page := NewEventFormPage(pageSlug, config, "/app/pages/"+url.PathEscape(pageSlug)+"/workspace/events/"+url.PathEscape(eventSlug))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	page.Nav = appNavForRequest(r.Context(), pageSlug)
 	_ = EventConfigFormPage(page).Render(r.Context(), w)
 }
 
@@ -491,6 +537,7 @@ func handleSaveEventForm(w http.ResponseWriter, r *http.Request, repo Repository
 			status = http.StatusConflict
 		}
 		w.WriteHeader(status)
+		page.Nav = appNavForRequest(r.Context(), pageSlug)
 		_ = EventConfigFormPage(page).Render(r.Context(), w)
 		return
 	}
@@ -557,7 +604,7 @@ func handleBookingPage(w http.ResponseWriter, r *http.Request, repo PublicReposi
 
 	config, err := repo.LoadEventConfigByPageSlug(pageSlug, eventSlug)
 	if err != nil {
-		writePublicError(w, err)
+		writePublicErrorPage(w, r, err)
 		return
 	}
 	now := time.Now().UTC()
@@ -846,6 +893,12 @@ func workspacePath(path string) (pageSlug, action, eventSlug string, ok bool) {
 	}
 	if len(parts) == 6 && parts[0] == "app" && parts[1] == "pages" && parts[2] != "" && parts[3] == "workspace" && parts[4] == "calendar" && parts[5] == "sync" {
 		return parts[2], "sync-calendar", "", true
+	}
+	if len(parts) == 6 && parts[0] == "app" && parts[1] == "pages" && parts[2] != "" && parts[3] == "workspace" && parts[4] == "calendar" && parts[5] == "caldav" {
+		return parts[2], "save-caldav", "", true
+	}
+	if len(parts) == 6 && parts[0] == "app" && parts[1] == "pages" && parts[2] != "" && parts[3] == "workspace" && parts[4] == "calendar" && parts[5] == "invites" {
+		return parts[2], "save-invites", "", true
 	}
 	if len(parts) == 6 && parts[0] == "app" && parts[1] == "pages" && parts[2] != "" && parts[3] == "workspace" && parts[4] == "events" && parts[5] == "new" {
 		return parts[2], "new-event", "", true
@@ -1246,6 +1299,27 @@ func bookingDate(r *http.Request, fallback time.Time, timezone string) (time.Tim
 	}
 
 	return time.ParseInLocation("2006-01-02", dateText, location)
+}
+
+// writePublicErrorPage is writePublicError for full pages an invitee opens
+// directly: it keeps the status code but shows a styled page instead of
+// internal error text.
+func writePublicErrorPage(w http.ResponseWriter, r *http.Request, err error) {
+	page := PublicErrorPage{
+		Title:   "Something went wrong",
+		Message: "This page could not be loaded. Please try again in a moment or contact the person who shared the link.",
+	}
+	status := http.StatusInternalServerError
+	if strings.Contains(err.Error(), "not found") {
+		status = http.StatusNotFound
+		page.Title = "This booking link is not available"
+		page.Message = "The link may be mistyped, or the host may have changed or removed this event. Please check the link or ask the host for a new one."
+	} else {
+		log.Printf("public booking page: %v", err)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = PublicErrorPageView(page).Render(r.Context(), w)
 }
 
 func writePublicError(w http.ResponseWriter, err error) {

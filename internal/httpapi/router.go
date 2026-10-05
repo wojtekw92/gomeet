@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gomeet/internal/email"
+	"gomeet/internal/google"
 	"gomeet/internal/payment"
 	"gomeet/internal/webui"
 
@@ -60,6 +61,7 @@ type RouterConfig struct {
 	CalendarSyncLastRun              func() time.Time
 	CalendarFreshnessThreshold       time.Duration
 	TrustedProxyCIDRs                []netip.Prefix
+	GoogleOAuth                      google.OAuthConfig
 }
 
 func NewRouter(repo routerRepository, _ ...string) http.Handler {
@@ -246,7 +248,16 @@ func mountAdminRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo a
 }
 
 func mountWorkspaceRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo workspaceRoutesRepository, notifier *email.Notifier, requireConfiguredSameOrigin func(http.Handler) http.Handler, config RouterConfig) {
-	workspaceHandler := protectWorkspace(repo, requireConfiguredSameOrigin(webui.NewHandlerWithNotifier(repo, notifier, config.PublicURL)))
+	googleRepo, hasGoogleRepo := repo.(googleConnectionRepository)
+	googleOAuth := config.GoogleOAuth
+	if !hasGoogleRepo {
+		googleOAuth = google.OAuthConfig{}
+	}
+	if hasGoogleRepo && googleOAuth.Configured() {
+		googleHandler := requireSignedIn(repo, requireConfiguredSameOrigin(newGoogleCalendarHandler(googleRepo, googleOAuth, config.PublicURL, config.SecureCookies)))
+		router.Handle("/app/google/*", withRateLimit(limiter, "google", 30, time.Minute, googleHandler))
+	}
+	workspaceHandler := protectWorkspace(repo, requireConfiguredSameOrigin(webui.NewHandlerWithGoogle(repo, notifier, config.PublicURL, googleOAuth.Configured())))
 	router.Handle("/app/pages/{pageSlug}/workspace", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/preview", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/bookings/{uid}", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
@@ -254,6 +265,8 @@ func mountWorkspaceRoutes(router chi.Router, limiter *fixedWindowRateLimiter, re
 	router.Handle("/app/pages/{pageSlug}/workspace/bookings/{uid}/confirm-payment", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/calendar", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/calendar/sync", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
+	router.Handle("/app/pages/{pageSlug}/workspace/calendar/caldav", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
+	router.Handle("/app/pages/{pageSlug}/workspace/calendar/invites", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/events/new", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/events", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))
 	router.Handle("/app/pages/{pageSlug}/workspace/events/{eventSlug}/edit", withRateLimit(limiter, "workspace", 120, time.Minute, workspaceHandler))

@@ -17,22 +17,44 @@ templ AppHead(title string) {
 	</head>
 }
 
+// AppHeader is the one navigation bar shown on every signed-in page.
+templ AppHeader(nav AppNav) {
+	<header class="app-header">
+		<a class="admin-brand" href={ templ.URL(nav.WorkspaceURL) }>GoMeet</a>
+		<nav class="admin-nav" aria-label="Main">
+			<a class={ templ.KV("is-active", nav.Active == "workspace") } href={ templ.URL(nav.WorkspaceURL) }>Workspace</a>
+			if nav.IsAdmin {
+				<a class={ templ.KV("is-active", nav.Active == "users") } href={ templ.URL(nav.UsersURL) }>Users & access</a>
+				<a class={ templ.KV("is-active", nav.Active == "status") } href={ templ.URL(nav.StatusURL) }>System status</a>
+			}
+			<form class="app-signout" method="post" action="/logout">
+				<button type="submit">Sign out</button>
+			</form>
+		</nav>
+	</header>
+}
+
+// PublicHeader is shown on every page an invitee sees. It deliberately has no
+// link: invitees have no account, so "/" would only show the admin sign-in.
+templ PublicHeader() {
+	<header class="booking-page-header">
+		<span class="booking-wordmark">GoMeet</span>
+		<span>Private scheduling</span>
+	</header>
+}
+
 templ SetupPage(errorText string) {
 	<!doctype html>
 	<html lang="en">
 		@AppHead("Set up GoMeet")
 		<body>
-			<main class="workspace">
-				<section class="hero">
-					<div>
-						<p class="eyebrow">GoMeet setup</p>
-						<h1>Create the first admin</h1>
-						<p class="hero-copy">Setup is only available before any login-capable admin exists. After this, you will land in the default workspace to create and test your first booking link.</p>
-					</div>
-				</section>
-				<section class="card event-form-card">
+			<main class="workspace auth-page">
+				<section class="card auth-card">
+					<p class="admin-brand">GoMeet</p>
+					<h1>Create the first admin</h1>
+					<p class="event-description">Setup is only available before any admin exists. Afterwards you land in the default workspace to create and test your first booking link.</p>
 					if errorText != "" {
-						<p class="empty">{ errorText }</p>
+						<p class="form-status error-status" role="alert">{ errorText }</p>
 					}
 					<form class="event-config-form" method="post" action="/setup">
 						<label class="field"><span>Email</span><input type="email" name="email" required/></label>
@@ -51,17 +73,13 @@ templ LoginPage(errorText string, next string) {
 	<html lang="en">
 		@AppHead("Sign in - GoMeet")
 		<body>
-			<main class="workspace">
-				<section class="hero">
-					<div>
-						<p class="eyebrow">GoMeet admin</p>
-						<h1>Sign in</h1>
-						<p class="hero-copy">Use your admin account to manage workspaces and booking links.</p>
-					</div>
-				</section>
-				<section class="card event-form-card">
+			<main class="workspace auth-page">
+				<section class="card auth-card">
+					<p class="admin-brand">GoMeet</p>
+					<h1>Sign in</h1>
+					<p class="event-description">Manage your workspaces, booking links, and calendars.</p>
 					if errorText != "" {
-						<p class="empty">{ errorText }</p>
+						<p class="form-status error-status" role="alert">{ errorText }</p>
 					}
 					<form class="event-config-form" method="post" action={ templ.URL("/login?next=" + next) }>
 						<label class="field"><span>Email</span><input type="email" name="email" required/></label>
@@ -80,14 +98,7 @@ templ AdminUsersPageView(page AdminUsersPage) {
 		@AppHead("Users & workspaces - GoMeet")
 		<body>
 			<main class="workspace admin-users-page" data-admin-users-page>
-				<header class="admin-page-header">
-					<a class="admin-brand" href={ templ.URL(page.WorkspaceURL) }>GoMeet</a>
-					<nav class="admin-nav" aria-label="Administration">
-						<a href={ templ.URL(page.WorkspaceURL) }>Workspaces</a>
-						<a class="is-active" href="/admin/users" aria-current="page">Users & access</a>
-						<a href={ templ.URL(page.StatusURL) }>System status</a>
-					</nav>
-				</header>
+				@AppHeader(AppNav{WorkspaceURL: page.WorkspaceURL, UsersURL: page.UsersURL, StatusURL: page.StatusURL, Active: "users", IsAdmin: true})
 				<section class="admin-users-hero">
 					<p class="eyebrow">Administration</p>
 					<h1>Users & workspaces</h1>
@@ -162,6 +173,15 @@ templ AdminUsersPageView(page AdminUsersPage) {
 											<button class="text-button" type="submit">Grant global access</button>
 										}
 									</form>
+									<details class="admin-enable-login" open?={ page.Form.Action == "reset_password" && page.Form.UserUID == user.UID }>
+										<summary class="text-button">Set new password</summary>
+										<form class="admin-form" method="post" action={ templ.URL(page.ActionURL) }>
+											<input type="hidden" name="action" value="reset_password"/>
+											<input type="hidden" name="user_uid" value={ user.UID }/>
+											<label class="field"><span>New password</span><input type="password" name="password" minlength="8" autocomplete="new-password" required/><small>{ user.Email } will be signed out and must use this password.</small></label>
+											<button class="button" type="submit">Set password</button>
+										</form>
+									</details>
 								} else {
 									<details class="admin-enable-login" open?={ page.Form.Action == "enable_login" && page.Form.UserUID == user.UID }>
 										<summary class="text-button">Enable login</summary>
@@ -297,17 +317,12 @@ templ AdminStatusPageView(page AdminStatusPage) {
 	<html lang="en">
 		@AppHead("Status - GoMeet")
 		<body>
-			<main class="workspace">
-				<section class="hero">
-					<div>
-						<p class="eyebrow">GoMeet admin</p>
-						<h1>{ page.ReadinessTitle }</h1>
-						<p class="hero-copy">{ page.ReadinessCopy }</p>
-					</div>
-					<div class="hero-actions">
-						<a class="button" href={ templ.URL(page.WorkspaceURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
-						<a class="button secondary-button" href={ templ.URL(page.UsersURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Users & workspaces</a>
-					</div>
+			<main class="workspace app-page">
+				@AppHeader(AppNav{WorkspaceURL: page.WorkspaceURL, UsersURL: page.UsersURL, StatusURL: "/admin/status", Active: "status", IsAdmin: true})
+				<section class="page-heading">
+					<p class="eyebrow">System status</p>
+					<h1>{ page.ReadinessTitle }</h1>
+					<p class="hero-copy">{ page.ReadinessCopy }</p>
 				</section>
 				<section id="deployment-health" class="status-grid" aria-label="Deployment health">
 					@StatusCard("Build", "Version", page.BuildInfo)
@@ -315,11 +330,12 @@ templ AdminStatusPageView(page AdminStatusPage) {
 					@StatusCard("Migrations", page.MigrationStatus, page.MigrationVersion)
 					@StatusCard("Public URL", "Booking links and emails", page.PublicURLStatus)
 					@StatusCard("Secure cookies", "Browser session cookies", page.SecureCookiesStatus)
+					@StatusCard("Google Calendar", "Write bookings to Google", page.GoogleCalendarStatus)
 					<div class="card status-card">
 						<p class="eyebrow">SMTP</p>
 						<h2>Booking email delivery</h2>
 						<p class="status-value">{ page.SMTPStatus }</p>
-						<form class="event-config-form" method="post" action="/admin/email/test">
+						<form class="stacked-form" method="post" action="/admin/email/test">
 							<label class="field"><span>Test recipient</span><input type="email" name="to" value={ page.EmailTestRecipient } required/></label>
 							<button class="button secondary-button" type="submit">Send SMTP test</button>
 						</form>
@@ -329,7 +345,7 @@ templ AdminStatusPageView(page AdminStatusPage) {
 					<section class="card status-card status-wide" aria-label="Production warnings">
 						<p class="eyebrow">Production warnings</p>
 						<h2>Unsafe configuration</h2>
-						<ul class="setup-checklist">
+						<ul class="setup-checklist warning-list">
 							for _, warning := range page.ProductionWarnings {
 								<li>{ warning }</li>
 							}
@@ -516,14 +532,11 @@ templ WorkspacePage(workspace Workspace) {
 		@AppHead(workspace.WorkspaceName + " workspace - GoMeet")
 		<body>
 			<main class="workspace workspace-admin">
+				@AppHeader(NewAppNav(workspace.PageSlug, "workspace", workspace.CanManageAdmin))
 				<section class="workspace-masthead">
 					<header class="workspace-topbar">
-						<a class="admin-brand" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace") }>GoMeet</a>
 						@WorkspaceSwitcher(workspace)
 						<a class="button workspace-create-action" href={ templ.URL("/app/pages/" + workspace.PageSlug + "/workspace/events/new") } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Create event</a>
-						if workspace.CanManageAdmin {
-							@WorkspaceAdminMenu(workspace)
-						}
 					</header>
 					<div class="workspace-masthead-body">
 						<p class="eyebrow">Workspace overview</p>
@@ -596,7 +609,7 @@ templ WorkspacePage(workspace Workspace) {
 				<div id="workspace-readiness">
 					@OnboardingChecklist("Workspace ready to share checklist", "Verified means this workspace has observed the booking or sync flow working. Admin-wide SMTP, public URL, and worker checks live on Status.", workspace.Onboarding, false)
 				</div>
-				@CalendarSyncPanel(workspace.Calendar)
+				@CalendarSyncPanel(workspace)
 			</main>
 		</body>
 	</html>
@@ -629,23 +642,35 @@ templ WorkspaceSwitcherIdentity(workspace Workspace) {
 	<span><small>Workspace</small><strong>{ workspace.WorkspaceName }</strong></span>
 }
 
-templ WorkspaceAdminMenu(workspace Workspace) {
-	<details class="workspace-admin-menu">
-		<summary>Admin</summary>
-		<nav aria-label="Global administration">
-			<a href={ templ.URL("/admin/users?workspace=" + workspace.PageSlug) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true"><strong>Users & workspaces</strong><small>People and access</small></a>
-			<a href={ templ.URL("/admin/status?workspace=" + workspace.PageSlug) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true"><strong>System status</strong><small>Deployment and workers</small></a>
-		</nav>
-	</details>
+templ CalendarSyncPanel(workspace Workspace) {
+	<section id="calendar-sync" class="card calendar-sync-panel" aria-label="Calendars">
+		if workspace.Google.Enabled || workspace.CalendarWrites {
+			<div class="calendar-write-intro">
+				<p class="eyebrow">Your calendar</p>
+				<h2>Add bookings to your calendar</h2>
+				<p class="event-description">Pick one way to get confirmed bookings into the calendar you use. Using more than one shows each booking twice.</p>
+			</div>
+			<div class="calendar-write-grid">
+				if workspace.Google.Enabled {
+					@GoogleCalendarCard(workspace.Google)
+				}
+				if workspace.CalendarWrites {
+					@CalDAVCard(workspace.CalDAV)
+					@InviteCard(workspace.Invites)
+				}
+			</div>
+		}
+		@CalendarSourcesPanel(workspace.Calendar)
+	</section>
 }
 
-templ CalendarSyncPanel(calendar CalendarSync) {
-	<section id="calendar-sync" class="card calendar-sync-panel" aria-label="Calendar sync">
+templ CalendarSourcesPanel(calendar CalendarSync) {
+	<div class="calendar-sources">
 		<div class="calendar-head">
 			<div>
 				<p class="eyebrow">Busy-time sources</p>
 				<h2>Calendar sync</h2>
-				<p class="event-description">Private iCal sources block busy time from public availability and sync automatically in the background. Use Sync now to verify a new source immediately.</p>
+				<p class="event-description">Private iCal sources (Google, Outlook, Apple, Fastmail…) block busy time from public availability and sync automatically in the background. Use Sync now to verify a new source immediately.</p>
 			</div>
 			if calendarHasSyncableSources(calendar) {
 				<form method="post" action={ templ.URL(calendar.SyncAction) }>
@@ -680,7 +705,116 @@ templ CalendarSyncPanel(calendar CalendarSync) {
 				<button class="button" type="submit">Add calendar source</button>
 			</form>
 		</details>
-	</section>
+	</div>
+}
+
+templ GoogleCalendarCard(googleCalendar GoogleCalendar) {
+	<div id="google-calendar" class="calendar-write-card">
+		<div class="calendar-write-head">
+			<div>
+				<h3>Google Calendar</h3>
+				if googleCalendar.Connected {
+					<p class="event-description">Confirmed bookings are added to the primary calendar of <strong>{ googleCalendar.Email }</strong>. Cancellations and reschedules update it automatically. Invitees are not added as guests, so Google never sends its own invitations.</p>
+				} else {
+					<p class="event-description">Connect your Google account to add every confirmed booking to your Google Calendar automatically. GoMeet only asks for permission to manage events.</p>
+				}
+			</div>
+			if googleCalendar.Connected {
+				<form method="post" action={ templ.URL(googleCalendar.DisconnectURL) }>
+					<input type="hidden" name="workspace" value={ googleCalendar.PageSlug }/>
+					<button class="button secondary-button" type="submit">Disconnect</button>
+				</form>
+			} else {
+				<a class="button" href={ templ.URL(googleCalendar.ConnectURL) }>Connect Google Calendar</a>
+			}
+		</div>
+		if googleCalendar.Notice != "" {
+			if googleCalendar.NoticeIsError {
+				<p class="form-status error-status" role="alert">{ googleCalendar.Notice }</p>
+			} else {
+				<p class="form-status success-status" role="status">{ googleCalendar.Notice }</p>
+			}
+		}
+		if googleCalendar.Connected {
+			<dl class="calendar-source-stats">
+				<div><dt>Connected</dt><dd>{ googleCalendar.ConnectedAt }</dd></div>
+				<div><dt>Last write</dt><dd>{ googleCalendar.LastWrite }</dd></div>
+			</dl>
+			if googleCalendar.Error != "" {
+				<p class="form-status error-status" role="alert">{ googleCalendar.Error }</p>
+			}
+		}
+	</div>
+}
+
+templ CalDAVCard(panel CalDAVPanel) {
+	<div id="caldav-calendar" class="calendar-write-card">
+		<div class="calendar-write-head">
+			<div>
+				<h3>iCloud, Fastmail, Nextcloud (CalDAV)</h3>
+				if panel.Connected {
+					<p class="event-description">Confirmed bookings are written to <strong>{ panel.CalendarName }</strong> on { panel.CalendarHost } as { panel.Username }. Cancellations and reschedules update it automatically.</p>
+				} else {
+					<p class="event-description">Write bookings straight into any CalDAV calendar, such as Apple iCloud, Fastmail, Nextcloud, or Zoho. Use an app-specific password, not your main password.</p>
+				}
+			</div>
+			if panel.Connected {
+				<form method="post" action={ templ.URL(panel.Action) }>
+					<input type="hidden" name="action" value="disconnect"/>
+					<button class="button secondary-button" type="submit">Disconnect</button>
+				</form>
+			}
+		</div>
+		if panel.Notice != "" {
+			if panel.NoticeIsError {
+				<p class="form-status error-status" role="alert">{ panel.Notice }</p>
+			} else {
+				<p class="form-status success-status" role="status">{ panel.Notice }</p>
+			}
+		}
+		if panel.Connected {
+			<dl class="calendar-source-stats">
+				<div><dt>Connected</dt><dd>{ panel.ConnectedAt }</dd></div>
+				<div><dt>Last write</dt><dd>{ panel.LastWrite }</dd></div>
+			</dl>
+			if panel.Error != "" {
+				<p class="form-status error-status" role="alert">{ panel.Error }</p>
+			}
+		} else {
+			<details class="calendar-source-add" open?={ panel.Form.Open }>
+				<summary>Connect CalDAV calendar</summary>
+				<form class="calendar-sync-form" method="post" action={ templ.URL(panel.Action) }>
+					<input type="hidden" name="action" value="connect"/>
+					<label class="field"><span>Server or calendar URL</span><input type="url" name="server_url" value={ panel.Form.ServerURL } placeholder="https://caldav.icloud.com" required/></label>
+					<div class="calendar-form-grid">
+						<label class="field"><span>Username</span><input name="username" value={ panel.Form.Username } autocomplete="username" placeholder="you@icloud.com" required/></label>
+						<label class="field"><span>App password</span><input type="password" name="password" autocomplete="new-password" required/></label>
+					</div>
+					<label class="field"><span>Calendar name (optional)</span><input name="calendar_name" value={ panel.Form.CalendarName } placeholder="Work"/><small>Leave empty to use your first calendar.</small></label>
+					<p class="field-hint">iCloud: <code>https://caldav.icloud.com</code> with an app-specific password from appleid.apple.com. Fastmail: <code>https://caldav.fastmail.com</code>. Nextcloud: <code>https://your-server/remote.php/dav</code>.</p>
+					<button class="button" type="submit">Connect calendar</button>
+				</form>
+			</details>
+		}
+	</div>
+}
+
+templ InviteCard(panel InvitePanel) {
+	<div id="booking-invites" class="calendar-write-card">
+		<div class="calendar-write-head">
+			<div>
+				<h3>Email invites (any calendar)</h3>
+				<p class="event-description">Attach a calendar invite to your booking notification emails. Outlook, Apple Mail, Thunderbird, and Gmail add, move, or remove the event from the email.</p>
+			</div>
+		</div>
+		if panel.Notice != "" {
+			<p class="form-status success-status" role="status">{ panel.Notice }</p>
+		}
+		<form class="calendar-invite-form" method="post" action={ templ.URL(panel.Action) }>
+			<label class="checkbox-field calendar-checkbox"><input type="checkbox" name="enabled" checked?={ panel.Enabled }/> <span>Attach calendar invites to my booking emails</span></label>
+			<button class="button secondary-button" type="submit">Save</button>
+		</form>
+	</div>
 }
 
 templ CalendarSourceCard(calendar CalendarSync, source CalendarSource) {
@@ -861,7 +995,8 @@ templ WorkspaceBookingDetailPage(page BookingDetailPage) {
 	<html lang="en">
 		@AppHead("Booking " + page.UID + " - GoMeet")
 		<body>
-			<main class="workspace">
+			<main class="workspace app-page">
+				@AppHeader(page.Nav)
 				<section class="hero">
 					<div>
 						<p class="eyebrow">/{ page.PageSlug } workspace</p>
@@ -869,7 +1004,7 @@ templ WorkspaceBookingDetailPage(page BookingDetailPage) {
 						<p class="hero-copy">{ page.Event } at { page.Time }</p>
 					</div>
 					<div class="hero-actions">
-						<a class="button" href={ templ.URL(page.BackURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
+						<a class="button secondary-button" href={ templ.URL(page.BackURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Back to workspace</a>
 					</div>
 				</section>
 				<section class="card booking-detail-card">
@@ -970,7 +1105,8 @@ templ WorkspaceCancelBookingPage(page BookingDetailPage) {
 	<html lang="en">
 		@AppHead("Cancel booking - GoMeet")
 		<body>
-			<main class="workspace booking-public">
+			<main class="workspace app-page">
+				@AppHeader(page.Nav)
 				<section class="card booking-card success-card">
 					<p class="eyebrow">Cancel booking</p>
 					<h1>Cancel this booking?</h1>
@@ -1017,6 +1153,7 @@ templ EventConfigFormPage(page EventFormPage) {
 		@AppHead(page.Title + " - GoMeet")
 		<body>
 			<main class="workspace workspace-admin event-editor-page">
+				@AppHeader(page.Nav)
 				<section class="hero">
 					<div>
 						<p class="eyebrow">/{ page.PageSlug } workspace</p>
@@ -1197,14 +1334,11 @@ templ PublicBookingPage(page BookingPage) {
 		@AppHead(page.Name + " - GoMeet")
 		<body>
 			<main class="workspace public-page">
-				<header class="booking-page-header">
-					<a class="booking-wordmark" href="/">GoMeet</a>
-					<span>Private scheduling</span>
-				</header>
+				@PublicHeader()
 				<section class="card booking-shell">
 					<aside class="booking-summary booking-details-region">
 						<div class="host-lockup">
-							<span class="host-mark" aria-hidden="true">G</span>
+							<span class="host-mark" aria-hidden="true">{ adminInitial(page.PageName, page.PageSlug) }</span>
 							<p class="eyebrow">Hosted by { page.PageName }</p>
 						</div>
 						<h1>{ page.Name }</h1>
@@ -1452,6 +1586,7 @@ templ BookingSuccessPage(success BookingSuccess) {
 		@AppHead("Booking " + success.StatusLabel + " - GoMeet")
 		<body>
 			<main class="workspace booking-public">
+				@PublicHeader()
 				<section class="card booking-card success-card">
 					<p class="eyebrow">Booking { success.StatusLabel }</p>
 					if success.HoldExpired {
@@ -1522,6 +1657,7 @@ templ BookingCancelPageView(page BookingCancelPage) {
 		@AppHead("Manage booking - GoMeet")
 		<body>
 			<main class="workspace booking-public">
+				@PublicHeader()
 				<section class="card booking-card success-card">
 					if page.Cancelled {
 						<p class="eyebrow">Booking cancelled</p>
@@ -1569,6 +1705,12 @@ templ BookingCancelPageView(page BookingCancelPage) {
 							if page.PaymentExpiry != "" {
 								<p class="event-meta">Payment deadline: { page.PaymentExpiry }. The host can confirm payment until this hold expires.</p>
 							}
+							if page.PaymentInstructions != "" {
+								<section class="payment-instructions">
+									<p class="eyebrow">Payment instructions</p>
+									<p>{ page.PaymentInstructions }</p>
+								</section>
+							}
 						} else {
 							<p class="event-meta">Status: { page.StatusLabel }</p>
 						}
@@ -1591,10 +1733,10 @@ templ BookingCancelPageView(page BookingCancelPage) {
 						} else if page.CanManage {
 							<div class="success-actions">
 								<a class="button" href={ templ.URL(page.RescheduleURL) } hx-boost="true" hx-target="body" hx-swap="innerHTML transition:true">Reschedule</a>
+								<form method="post" action={ templ.URL(page.CancelURL) }>
+									<button class="button secondary-button" type="submit">Cancel this booking</button>
+								</form>
 							</div>
-							<form method="post" action={ templ.URL(page.CancelURL) }>
-								<button class="button secondary-button" type="submit">Cancel this booking</button>
-							</form>
 						} else {
 							<p class="event-meta">This booking can no longer be changed.</p>
 						}
@@ -1611,6 +1753,7 @@ templ BookingReschedulePageView(page BookingReschedulePage) {
 		@AppHead("Reschedule booking - GoMeet")
 		<body>
 			<main class="workspace booking-public">
+				@PublicHeader()
 				<section class="card booking-card success-card">
 					if page.Rescheduled {
 						<p class="eyebrow">Booking rescheduled</p>
@@ -1636,7 +1779,7 @@ templ BookingReschedulePageView(page BookingReschedulePage) {
 							<p class="event-meta">Location / join instructions: { page.Location }</p>
 						}
 						<p class="event-meta">Choose an available replacement time below. Your old time stays booked until the reschedule succeeds. { page.ContactCopy }</p>
-						<form method="get" action={ templ.URL(page.DateURL) }>
+						<form class="inline-form" method="get" action={ templ.URL(page.DateURL) }>
 							<input type="hidden" name="token" value={ page.Token }/>
 							<label class="field">
 								<span>Date</span>
@@ -1649,7 +1792,7 @@ templ BookingReschedulePageView(page BookingReschedulePage) {
 						} else if len(page.Slots) == 0 {
 							<p class="empty">No open slots on this date.</p>
 						} else {
-							<form method="post" action={ templ.URL(page.RescheduleURL) }>
+							<form class="stacked-form" method="post" action={ templ.URL(page.RescheduleURL) }>
 								<div class="slot-options">
 									for _, slot := range page.Slots {
 										<label class="slot-option">
@@ -1680,6 +1823,7 @@ templ PublicErrorPageView(page PublicErrorPage) {
 		@AppHead(page.Title + " - GoMeet")
 		<body>
 			<main class="workspace booking-public">
+				@PublicHeader()
 				<section class="card booking-card success-card">
 					<p class="eyebrow">Booking link</p>
 					<h1>{ page.Title }</h1>

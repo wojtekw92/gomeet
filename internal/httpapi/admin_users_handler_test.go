@@ -151,6 +151,27 @@ func TestAdminUsersHandlerEnablesLoginForWorkspaceIdentity(t *testing.T) {
 	}
 }
 
+func TestAdminUsersHandlerResetsAnotherUsersPassword(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"reset_password"}, "user_uid": {"alice"}, "password": {"new-password"}})
+
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d, body %s", response.Code, http.StatusSeeOther, response.Body.String())
+	}
+	if repo.resetPasswordEmail != "alice@example.com" || repo.resetPasswordHash == "" {
+		t.Fatalf("reset password = %q/%q, want alice@example.com/non-empty hash", repo.resetPasswordEmail, repo.resetPasswordHash)
+	}
+}
+
+func TestAdminUsersHandlerRejectsShortResetPassword(t *testing.T) {
+	repo := &adminUsersHandlerRepo{}
+	response := postAdminUsersHandlerForm(repo, url.Values{"action": {"reset_password"}, "user_uid": {"alice"}, "password": {"short"}})
+
+	if response.Code != http.StatusBadRequest || repo.resetPasswordEmail != "" {
+		t.Fatalf("status = %d reset = %q, want 400 and no reset", response.Code, repo.resetPasswordEmail)
+	}
+}
+
 func postAdminUsersHandlerForm(repo *adminUsersHandlerRepo, form url.Values) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -170,6 +191,8 @@ type adminUsersHandlerRepo struct {
 	removedUserUID      string
 	enabledLoginUID     string
 	enabledPasswordHash string
+	resetPasswordEmail  string
+	resetPasswordHash   string
 }
 
 func (r *adminUsersHandlerRepo) ListUsers() ([]auth.ManagedUser, error) {
@@ -210,6 +233,16 @@ func (r *adminUsersHandlerRepo) SetUserAdmin(userUID string, isAdmin bool) error
 
 func (r *adminUsersHandlerRepo) DeactivateLoginUser(userUID string) error {
 	r.removedUserUID = userUID
+	return nil
+}
+
+func (r *adminUsersHandlerRepo) LoadUserEmailByUID(uid string) (string, error) {
+	return uid + "@example.com", nil
+}
+
+func (r *adminUsersHandlerRepo) ResetPassword(email, passwordHash string) error {
+	r.resetPasswordEmail = email
+	r.resetPasswordHash = passwordHash
 	return nil
 }
 

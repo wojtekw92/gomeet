@@ -175,7 +175,83 @@ func Migrate(db *sql.DB) error {
 	if err := migrateVersion25(db); err != nil {
 		return err
 	}
+	if err := migrateVersion26(db); err != nil {
+		return err
+	}
 
+	return nil
+}
+
+func migrateVersion26(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 26)`).Scan(&exists); err != nil {
+		return fmt.Errorf("check schema version 26: %w", err)
+	}
+	if exists != 0 {
+		return nil
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin schema version 26: %w", err)
+	}
+	defer tx.Rollback()
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS google_calendar_connections (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			host_user_id INTEGER NOT NULL UNIQUE,
+			google_email TEXT NOT NULL DEFAULT '',
+			calendar_id TEXT NOT NULL DEFAULT 'primary',
+			refresh_token TEXT NOT NULL,
+			access_token TEXT NOT NULL DEFAULT '',
+			access_token_expires_at TEXT,
+			connected_at TEXT NOT NULL,
+			last_result_at TEXT,
+			last_error TEXT NOT NULL DEFAULT '',
+			FOREIGN KEY (host_user_id) REFERENCES users(id) ON DELETE CASCADE,
+			CHECK (refresh_token <> ''),
+			CHECK (calendar_id <> '')
+		)`,
+		`CREATE TABLE IF NOT EXISTS caldav_connections (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			host_user_id INTEGER NOT NULL UNIQUE,
+			calendar_url TEXT NOT NULL,
+			calendar_name TEXT NOT NULL DEFAULT '',
+			username TEXT NOT NULL,
+			password TEXT NOT NULL,
+			connected_at TEXT NOT NULL,
+			last_result_at TEXT,
+			last_error TEXT NOT NULL DEFAULT '',
+			FOREIGN KEY (host_user_id) REFERENCES users(id) ON DELETE CASCADE,
+			CHECK (calendar_url <> '')
+		)`,
+		`CREATE TABLE IF NOT EXISTS calendar_writes (
+			booking_uid TEXT NOT NULL,
+			provider TEXT NOT NULL,
+			present INTEGER NOT NULL DEFAULT 0 CHECK (present IN (0, 1)),
+			synced_start_at TEXT,
+			synced_end_at TEXT,
+			attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+			next_attempt_at TEXT,
+			last_error TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (booking_uid, provider),
+			FOREIGN KEY (booking_uid) REFERENCES bookings(uid) ON DELETE CASCADE,
+			CHECK (provider IN ('google', 'caldav'))
+		)`,
+		`ALTER TABLE users ADD COLUMN booking_invite_emails INTEGER NOT NULL DEFAULT 0 CHECK (booking_invite_emails IN (0, 1))`,
+	}
+	for _, statement := range statements {
+		if _, err := tx.Exec(statement); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("migrate schema version 26: %w", err)
+		}
+	}
+	if err := recordMigrationTx(tx, 26); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit schema version 26: %w", err)
+	}
 	return nil
 }
 

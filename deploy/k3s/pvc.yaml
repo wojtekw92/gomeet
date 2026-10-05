@@ -1,0 +1,15 @@
+# SQLite database volume. local-path stores data on the node's disk
+# (/var/lib/rancher/k3s/storage by default) and pins the pod to that node.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gomeet-data
+  labels:
+    app.kubernetes.io/name: gomeet
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

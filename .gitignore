@@ -47,3 +47,6 @@ coverage.html
 Thumbs.db
 *.swp
 *.swo
+
+# k3s secret manifest (copy of deploy/k3s/secret.example.yaml)
+deploy/k3s/secret.yaml

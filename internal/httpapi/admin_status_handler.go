@@ -98,6 +98,7 @@ func buildAdminStatusPage(repo any, config RouterConfig) webui.AdminStatusPage {
 		PublicURLStatus:         configuredLabel(strings.TrimSpace(config.PublicURL) != ""),
 		SecureCookiesStatus:     enabledLabel(config.SecureCookies),
 		SMTPStatus:              configuredLabel(config.SMTPConfigured),
+		GoogleCalendarStatus:    configuredLabel(config.GoogleOAuth.Configured()),
 		ProductionWarnings:      productionWarnings(config),
 		EmailWorkerStatus:       disabledLabel(config.EmailWorkerDisabled),
 		EmailWorkerConfig:       emailWorkerConfigLabel(config),

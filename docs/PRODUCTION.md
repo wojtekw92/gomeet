@@ -469,6 +469,10 @@ Calendar sync fetches external iCal URLs and blocks localhost/private/link-local
 - `GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD=24h` controls when an enabled calendar source is reported stale in `/admin/status`; it accepts Go duration values such as `6h` or `48h`.
 - `GOMEET_CALENDAR_SYNC_INTERVAL=15m` controls the automatic worker and accepts Go duration values such as `5m` or `1h`; set `0s` to disable it.
 
+For Google Calendar, use **Settings for my calendars → Integrate calendar → Secret address in iCal format**, then save that HTTPS URL as an enabled GoMeet source and run **Sync now**. Confirm a known Google event blocks the corresponding GoMeet slot and that the source later advances automatically. The feed is read-only; GoMeet does not write bookings back to Google Calendar. Google Workspace policy may disable private iCal addresses.
+
+The secret Google iCal URL is a bearer credential. Calendar source URLs and imported event UID, summary, start, and end values are stored in SQLite and included in backups. Restrict access to the database, `.env`, logs, and backup destinations. Reset the private Google address and replace the GoMeet source URL if it is exposed.
+
 ## Beta Personal Data Retention
 
 GoMeet does not automate personal-data retention or deletion. Collect only booking data needed for the beta, publish a short retention period, and regularly remove data that is no longer needed through a tested operator-controlled process. Handle deletion requests manually, record completion, and expire backups containing deleted data according to the same documented schedule.

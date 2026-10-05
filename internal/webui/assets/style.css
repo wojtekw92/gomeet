@@ -3677,7 +3677,7 @@ select:focus-visible {
     padding: 0 4px;
   }
 
-  .booking-page-header span {
+  .booking-page-header span:not(.booking-wordmark) {
     display: none;
   }
 
@@ -3867,4 +3867,379 @@ select:focus-visible {
   .booking-detail-actions {
     display: grid;
   }
+}
+
+/* Shared signed-in shell: every authenticated page starts with .app-header
+   and uses the same 1180px content column. */
+
+.app-header {
+  align-items: center;
+  border-bottom: 1px solid #e7e0d8;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  margin: 0 auto 28px;
+  max-width: 1180px;
+  padding-bottom: 18px;
+  width: 100%;
+}
+
+.workspace-admin > .app-header,
+.app-page > .app-header,
+.admin-users-page > .app-header {
+  margin-bottom: 0;
+}
+
+.app-signout {
+  display: inline-flex;
+  margin: 0 0 0 6px;
+}
+
+.app-signout button {
+  background: transparent;
+  border: 1px solid #e1d8cf;
+  border-radius: 999px;
+  color: #6b6057;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 8px 13px;
+}
+
+.app-signout button:hover {
+  background: #eee7df;
+  color: #302923;
+}
+
+.app-page {
+  display: grid;
+  gap: 24px;
+}
+
+.app-page > * {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 1180px;
+  width: 100%;
+}
+
+.app-page > .hero,
+.app-page > .status-grid,
+.app-page > .onboarding-card {
+  margin-bottom: 0;
+}
+
+.app-page > .success-card {
+  margin-top: 0;
+}
+
+.page-heading {
+  padding: 4px 0 0;
+}
+
+.workspace-topbar .workspace-create-action {
+  margin-left: auto;
+}
+
+/* Sign in and first-run setup */
+
+.auth-page {
+  align-items: center;
+  display: grid;
+  justify-items: center;
+}
+
+.auth-card {
+  max-width: 440px;
+  padding: 32px;
+  width: 100%;
+}
+
+.auth-card .admin-brand {
+  display: block;
+  margin-bottom: 28px;
+}
+
+.auth-card h1 {
+  font-size: 44px;
+}
+
+.auth-card .event-config-form {
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.auth-card .event-config-form .button {
+  margin-top: 6px;
+  width: 100%;
+}
+
+/* Checklists: numbered steps instead of a misleading "OK" */
+
+.setup-checklist {
+  counter-reset: step;
+}
+
+.setup-checklist li {
+  align-items: center;
+  counter-increment: step;
+  display: flex;
+  gap: 10px;
+}
+
+.setup-checklist li::before {
+  align-items: center;
+  background: #302923;
+  border-radius: 999px;
+  color: #fff;
+  content: counter(step);
+  display: inline-flex;
+  flex: 0 0 22px;
+  font-size: 12px;
+  height: 22px;
+  justify-content: center;
+  margin: 0;
+}
+
+.warning-list li::before {
+  background: #b4532a;
+  content: "!";
+}
+
+.onboarding-item > div:not(.onboarding-marker) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Public booking facts: stack long labels above values */
+
+.booking-facts div {
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Booking detail aligns with the page column */
+
+.app-page > .booking-detail-card {
+  max-width: 1180px;
+}
+
+/* "Add bookings to your calendar" cards inside the calendar panel */
+
+.calendar-write-intro h2 {
+  color: #312923;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -.02em;
+  margin-bottom: 8px;
+}
+
+.calendar-write-grid {
+  align-items: start;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.calendar-write-card {
+  align-content: start;
+  background: #fbf7f1;
+  border: 1px solid #eadfd3;
+  border-radius: 20px;
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+}
+
+.calendar-write-head {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.calendar-write-head h3 {
+  color: #302923;
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+
+.calendar-write-head .event-description {
+  margin: 0;
+}
+
+.calendar-write-card .calendar-source-add {
+  background: #fff;
+}
+
+.calendar-write-card .calendar-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.calendar-invite-form {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.field-hint {
+  color: #6c6158;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+
+.field-hint code {
+  background: #f2eee8;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 1px 5px;
+}
+
+.calendar-sources {
+  border-top: 1px solid #eadfd3;
+  display: grid;
+  gap: 20px;
+  padding-top: 24px;
+}
+
+.calendar-write-intro + .calendar-write-grid + .calendar-sources,
+.calendar-sync-panel > .calendar-sources:first-child {
+  margin-top: 4px;
+}
+
+.calendar-sync-panel > .calendar-sources:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .app-header .admin-nav {
+    flex-wrap: wrap;
+  }
+
+  .auth-card {
+    padding: 24px;
+  }
+}
+
+.workspace-admin,
+.app-page,
+.admin-users-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.status-grid {
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .workspace {
+    padding: 20px 16px;
+  }
+
+  .workspace-topbar {
+    flex-wrap: wrap;
+    padding: 10px 16px;
+  }
+
+  .workspace-switcher-trigger {
+    min-width: 0;
+  }
+}
+
+.calendar-sync-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 720px) {
+  .calendar-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Page and form rhythm: rows never stretch to fill the screen, and every
+   form control has breathing room from its neighbours. */
+
+.app-page,
+.admin-users-page,
+.workspace-admin {
+  align-content: start;
+}
+
+.booking-public .booking-page-header {
+  max-width: 720px;
+}
+
+.inline-form {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0 18px;
+}
+
+.inline-form .field {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.stacked-form {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.stacked-form > .field,
+.stacked-form > .slot-options {
+  width: 100%;
+}
+
+.success-actions form {
+  margin: 0;
+}
+
+.button {
+  align-items: center;
+}
+
+.booking-detail-actions {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.booking-detail-actions form {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.booking-detail-actions form .event-meta {
+  margin: 0;
+}
+
+.success-card .booking-form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 18px;
+}
+
+.success-card .booking-form .field {
+  width: 100%;
+}
+
+.preset-options {
+  gap: 8px;
 }

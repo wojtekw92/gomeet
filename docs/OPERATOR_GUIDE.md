@@ -91,6 +91,20 @@ Enabled calendar sources sync automatically every `GOMEET_CALENDAR_SYNC_INTERVAL
 
 The background worker syncs once during startup and then on the configured interval. Automatic and manual sync import conflicts one year ahead, matching the maximum public booking window. Manual Sync now remains available for troubleshooting.
 
+### Google Calendar
+
+Google Calendar works through a private iCal feed without OAuth:
+
+1. In Google Calendar, open **Settings**, select the calendar under **Settings for my calendars**, and open **Integrate calendar**.
+2. Copy **Secret address in iCal format**.
+3. In GoMeet, add it as a named calendar source, enable it, and click **Sync now**.
+4. Confirm a known Google event blocks the matching public GoMeet slot.
+5. Leave the source enabled and later confirm its last successful sync advances automatically.
+
+The iCal connection is read-only. To also add bookings to your calendar, use the workspace Calendars panel: Google (`docs/GOOGLE_CALENDAR.md`), CalDAV, or email invites (`docs/CALDAV_AND_INVITES.md`). Some Google Workspace administrators disable secret iCal addresses; those accounts require an administrator policy change or a future Google OAuth integration.
+
+Treat the secret address like a password. GoMeet stores the source URL and imported event UID, summary, start, and end values in SQLite and its backups. If the address or a backup is exposed, reset the private address in Google Calendar and replace it in GoMeet.
+
 ## Check Failed Emails And Status
 
 Use `/admin/status` after signing in.

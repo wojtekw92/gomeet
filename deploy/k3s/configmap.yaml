@@ -1,0 +1,29 @@
+# Non-secret settings. SMTP and Google credentials live in the gomeet-secrets Secret.
+# After editing, run: kubectl apply -k deploy/k3s/ && kubectl -n gomeet rollout restart deploy/gomeet
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gomeet-config
+  labels:
+    app.kubernetes.io/name: gomeet
+data:
+  GOMEET_ENV: "production"
+  GOMEET_ADDR: ":8080"
+  GOMEET_DB_PATH: "/data/gomeet.db"
+  # Public HTTPS origin, no path. Must match the host in ingress.yaml.
+  GOMEET_PUBLIC_URL: "https://meet.example.com"
+  GOMEET_SECURE_COOKIES: "true"
+  # Production rejects browser setup. Bootstrap the first admin with the CLI.
+  GOMEET_HTTP_SETUP_ENABLED: "false"
+  # k3s default pod CIDR (--cluster-cidr). Traefik, the ingress controller, runs
+  # as a pod in this range and is the immediate peer that sends X-Forwarded-For.
+  # Change it if your cluster uses a different --cluster-cidr.
+  GOMEET_TRUSTED_PROXY_CIDRS: "10.42.0.0/16"
+  GOMEET_EMAIL_WORKER_DISABLED: "false"
+  GOMEET_EMAIL_WORKER_INTERVAL: "30s"
+  GOMEET_EMAIL_WORKER_BATCH_SIZE: "10"
+  GOMEET_EMAIL_DELIVERY_STALE_TIMEOUT: "15m"
+  GOMEET_PENDING_PAID_BOOKING_EXPIRY_INTERVAL: "1m"
+  # Must be positive and at most 24h in production.
+  GOMEET_CALENDAR_SYNC_INTERVAL: "15m"
+  GOMEET_CALENDAR_SYNC_FRESHNESS_THRESHOLD: "24h"

@@ -1,0 +1,23 @@
+# Apply with: kubectl apply -k deploy/k3s/
+# Create the gomeet-secrets Secret first (see secret.example.yaml and docs/K3S.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: gomeet
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - middleware.yaml
+  - ingress.yaml
+
+# To deploy from a registry instead of an image imported into k3s containerd,
+# uncomment and set your image. Prefer an immutable tag or digest.
+# images:
+#   - name: gomeet:local
+#     newName: registry.example.com/gomeet
+#     newTag: v1.0.0
+#     # digest: sha256:replace-me
