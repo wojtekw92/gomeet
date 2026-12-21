@@ -136,6 +136,20 @@ fi
 
 record() {
     printf '%s\n' "$1" >>"$SUMMARY"
+    case "$1" in
+        *': FAIL'*) printf '%s\n' "$1" >&2 ;;
+    esac
+}
+
+report_failed_check() {
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        # Public check annotations are readable even when the full job log requires sign-in.
+        detail=$(tail -n 25 "$3" | cut -c1-240 | tr '\r\n' '  ' | sed 's/%/%25/g')
+        printf '::error title=Release evidence::%s failed (exit %s): %s\n' "$1" "$2" "$detail"
+        printf '::group::%s.log\n' "$1"
+        cat "$3"
+        printf '\n::endgroup::\n'
+    fi
 }
 
 cleanup_docker_candidate() {
@@ -178,6 +192,7 @@ run_command() {
         record "result: PASS ($log)"
     else
         record "result: FAIL status=$status ($log)"
+        report_failed_check "$name" "$status" "$log"
         STATUS=1
     fi
 }
@@ -218,6 +233,7 @@ run_exact_output() {
         record "result: PASS exact output $expected ($log)"
     else
         record "result: FAIL status=$status expected=$expected ($log)"
+        report_failed_check "$name" "$status" "$log"
         STATUS=1
     fi
 }
@@ -553,7 +569,7 @@ if [ "$RUN_DOCKER" -eq 1 ] && [ "$SYNTAX_ONLY" -eq 0 ] && [ -n "$DOCKER_CANDIDAT
 fi
 
 if [ "$RUN_BROWSER" -eq 1 ] && [ "$SYNTAX_ONLY" -eq 0 ]; then
-    run_optional_command node browser-smoke node scripts/browser-smoke.mjs
+    run_optional_command node browser-smoke env GOMEET_BROWSER_SMOKE_BINARY="$binary" node scripts/browser-smoke.mjs
 fi
 
 if [ "$RUN_BACKUP" -eq 1 ] && [ "$SYNTAX_ONLY" -eq 0 ] && [ -n "$DOCKER_CANDIDATE_IMAGE_ID" ]; then

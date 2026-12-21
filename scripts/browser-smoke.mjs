@@ -6,7 +6,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const chromeBinary = process.env.CHROME_BIN || "google-chrome-stable";
 const appPort = Number(process.env.GOMEET_BROWSER_SMOKE_PORT || (await freePort()));
@@ -258,7 +258,12 @@ async function startApp() {
     GOMEET_SMTP_PASSWORD: "",
     GOMEET_SMTP_FROM: "",
   });
-  const child = spawn("go", ["run", "./cmd/gomeet"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  // Own the server process directly. Killing `go run` can leave its child listening.
+  const binary = process.env.GOMEET_BROWSER_SMOKE_BINARY || path.join(tempDir, "gomeet");
+  if (!process.env.GOMEET_BROWSER_SMOKE_BINARY) {
+    execFileSync("go", ["build", "-o", binary, "./cmd/gomeet"], { env, stdio: "inherit" });
+  }
+  const child = spawn(binary, [], { env, stdio: ["ignore", "pipe", "pipe"] });
   processes.push(child);
   child.stdout.on("data", (data) => process.stdout.write(`[app] ${data}`));
   child.stderr.on("data", (data) => process.stderr.write(`[app] ${data}`));
