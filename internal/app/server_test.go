@@ -1528,7 +1528,11 @@ func TestAdminStatusPageShowsDeploymentHealth(t *testing.T) {
 		t.Fatalf("status = %d, body %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, want := range []string{"Application setup incomplete", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", "26 of 26", "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Calendar sync worker", "15m0s", "2026-01-01 12:03", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "automatic sync", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
+	_, expected, err := repo.MigrationState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Application setup incomplete", "Ready to share checklist", "Public URL configured", "Secure cookies configured", "SMTP verified", "First event created", "Signed-out test booking completed", "Calendar sync verified", "Paid flow rehearsed", "Verified", "Version", "test-build", "Database", "Connected", "Migrations", "Ready", fmt.Sprintf("%d of %d", expected, expected), "Configured", "Enabled", "SMTP", "Email worker", "30s, batch 10", "2026-01-01 12:01", "Freshness", "Paid expiry worker", "2026-01-01 12:02", "Calendar sync worker", "15m0s", "2026-01-01 12:03", "Email queue", "Pending", "In progress", "Oldest pending", "Stale in progress", "Email delivery", "Last success/failure", "booking_confirmation", "ada@example.com", "booking_cancellation", "grace@example.com", "smtp rejected", "Paid holds", "Sources needing attention", "automatic sync", "Last successful sync", "Last failed sync", "personal", "Never synced", "has never synced", "work", "Last sync failed", "Recent failures", "1 total failures", "fetch calendar: timeout"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin status page missing %q: %s", want, body)
 		}

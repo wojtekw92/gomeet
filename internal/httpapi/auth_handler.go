@@ -85,13 +85,14 @@ func handleSetupPost(w http.ResponseWriter, r *http.Request, repo authRepository
 	http.Redirect(w, r, "/app/pages/default/workspace", http.StatusSeeOther)
 }
 
-func newLoginHandler(repo authRepository, secureCookies bool) http.Handler {
+func newLoginHandler(repo authRepository, config RouterConfig) http.Handler {
+	sso := config.Identity != nil
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next := safeNext(r.URL.Query().Get("next"))
 		switch r.Method {
 		case http.MethodGet:
 			if r.URL.Query().Get("workspace") == "missing" {
-				_ = webui.LoginPage("No workspace is assigned to this account. Ask an admin to add one.", "").Render(r.Context(), w)
+				_ = webui.LoginPage("No workspace is assigned to this account. Ask an admin to add one.", "", sso).Render(r.Context(), w)
 				return
 			}
 			if next == "" {
@@ -99,16 +100,16 @@ func newLoginHandler(repo authRepository, secureCookies bool) http.Handler {
 					workspacePath, err := defaultWorkspacePath(repo, user)
 					if err != nil {
 						w.WriteHeader(http.StatusInternalServerError)
-						_ = webui.LoginPage("Could not determine workspace.", "").Render(r.Context(), w)
+						_ = webui.LoginPage("Could not determine workspace.", "", sso).Render(r.Context(), w)
 						return
 					}
 					http.Redirect(w, r, workspacePath, http.StatusSeeOther)
 					return
 				}
 			}
-			_ = webui.LoginPage("", url.QueryEscape(next)).Render(r.Context(), w)
+			_ = webui.LoginPage("", url.QueryEscape(next), sso).Render(r.Context(), w)
 		case http.MethodPost:
-			handleLoginPost(w, r, repo, next, secureCookies)
+			handleLoginPost(w, r, repo, next, config.SecureCookies, sso)
 		default:
 			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -116,29 +117,29 @@ func newLoginHandler(repo authRepository, secureCookies bool) http.Handler {
 	})
 }
 
-func handleLoginPost(w http.ResponseWriter, r *http.Request, repo authRepository, next string, secureCookies bool) {
+func handleLoginPost(w http.ResponseWriter, r *http.Request, repo authRepository, next string, secureCookies, sso bool) {
 	if err := r.ParseForm(); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = webui.LoginPage("Invalid form submission.", url.QueryEscape(next)).Render(r.Context(), w)
+		_ = webui.LoginPage("Invalid form submission.", url.QueryEscape(next), sso).Render(r.Context(), w)
 		return
 	}
 	user, err := repo.LoadLoginUserByEmail(r.FormValue("email"))
 	if err != nil || !auth.CheckPassword(user.PasswordHash, r.FormValue("password")) {
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = webui.LoginPage("Invalid email or password.", url.QueryEscape(next)).Render(r.Context(), w)
+		_ = webui.LoginPage("Invalid email or password.", url.QueryEscape(next), sso).Render(r.Context(), w)
 		return
 	}
 	if next == "" {
 		next, err = defaultWorkspacePath(repo, user)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = webui.LoginPage("Could not determine workspace.", "").Render(r.Context(), w)
+			_ = webui.LoginPage("Could not determine workspace.", "", sso).Render(r.Context(), w)
 			return
 		}
 	}
 	if !createBrowserSession(w, repo, user.ID, secureCookies) {
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = webui.LoginPage("Could not create session.", url.QueryEscape(next)).Render(r.Context(), w)
+		_ = webui.LoginPage("Could not create session.", url.QueryEscape(next), sso).Render(r.Context(), w)
 		return
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)

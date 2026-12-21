@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -17,6 +18,15 @@ type CurrentUser struct {
 	Name         string
 	IsAdmin      bool
 	PasswordHash string
+}
+
+// OIDCFlow is a short-lived sign-in attempt. A nonzero LinkUserID means
+// the user proved their local password before redirecting to the provider.
+type OIDCFlow struct {
+	StateHash, BrowserHash string
+	Verifier, Nonce, Next  string
+	LinkUserID             int64
+	ExpiresAt              time.Time
 }
 
 type ManagedUser struct {

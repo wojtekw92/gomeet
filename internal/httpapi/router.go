@@ -45,6 +45,8 @@ type workspaceRoutesRepository interface {
 }
 
 type RouterConfig struct {
+	Identity                         *IdentityProvider
+	MCP                              MCPConfig
 	PublicURL                        string
 	SecureCookies                    bool
 	SMTPConfigured                   bool
@@ -84,6 +86,12 @@ func NewRouterWithEmailConfig(repo routerRepository, notifier *email.Notifier, c
 
 	mountRootRoute(router, repo)
 	mountHealthRoutes(router, repo)
+	if config.MCP.Enabled && config.MCP.Validate(config.Identity != nil) == nil {
+		if config.MCP.OAuth {
+			router.Handle(metadataPath, config.Identity.metadata(config.MCP))
+		}
+		router.Handle("/mcp", withRateLimit(limiter, "mcp", 120, time.Minute, newMCPHandler(repo, notifier, config)))
+	}
 	mountPublicRoutes(router, limiter, repo, manualProvider, notifier, config)
 	mountAuthRoutes(router, limiter, repo, requireConfiguredSameOrigin, config)
 	mountAdminRoutes(router, limiter, repo, notifier, requireConfiguredSameOrigin, config)
@@ -228,7 +236,12 @@ func mountAuthRoutes(router chi.Router, limiter *fixedWindowRateLimiter, repo au
 	if config.HTTPSetupEnabled {
 		router.Handle("/setup", withRateLimit(limiter, "setup", 20, time.Minute, requireConfiguredSameOrigin(newSetupHandler(repo, config.SecureCookies))))
 	}
-	router.Handle("/login", withRateLimit(limiter, "login", 20, time.Minute, requireConfiguredSameOrigin(newLoginHandler(repo, config.SecureCookies))))
+	if p := config.Identity; p != nil {
+		router.Method("GET", "/auth/oidc/login", withRateLimit(limiter, "login", 20, time.Minute, http.HandlerFunc(p.start)))
+		router.Method("POST", "/auth/oidc/link", withRateLimit(limiter, "login", 20, time.Minute, requireConfiguredSameOrigin(http.HandlerFunc(p.start))))
+		router.Method("GET", "/auth/oidc/callback", withRateLimit(limiter, "oidc-callback", 30, time.Minute, http.HandlerFunc(p.callback)))
+	}
+	router.Handle("/login", withRateLimit(limiter, "login", 20, time.Minute, requireConfiguredSameOrigin(newLoginHandler(repo, config))))
 	router.Handle("/logout", requireConfiguredSameOrigin(newLogoutHandler(repo, config.SecureCookies)))
 }
 

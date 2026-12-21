@@ -312,7 +312,7 @@ func NewCancelBookingHandlerWithPublicURL(repo bookingRepository, notifier *emai
 		}
 		if notifier != nil && loadErr == nil {
 			if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
-				sendCancellationNotification(r, repo, notifier, cancelled, publicURL)
+				sendCancellationNotification(r.Context(), repo, notifier, cancelled, publicURL)
 			}
 		}
 		if isFormPost(r) {
@@ -450,7 +450,7 @@ func handlePublicReschedule(w http.ResponseWriter, r *http.Request, repo booking
 			return
 		}
 		if notifier != nil {
-			sendRescheduleNotification(r, repo, notifier, rescheduled, publicURL)
+			sendRescheduleNotification(r.Context(), repo, notifier, rescheduled, publicURL)
 		}
 		location := "/bookings/" + url.PathEscape(uid) + "/reschedule?token=" + url.QueryEscape(token) + "&rescheduled=1"
 		http.Redirect(w, r, location, http.StatusSeeOther)
@@ -633,13 +633,13 @@ func isFormPost(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded")
 }
 
-func sendCancellationNotification(r *http.Request, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
+func sendCancellationNotification(ctx context.Context, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
 	config, err := repo.LoadEventConfigByPageSlug(b.PageSlug, b.EventSlug)
 	if err != nil {
 		return
 	}
-	notifier.SendBookingCancellation(r.Context(), config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
-	sendHostNotification(r, repo, notifier, config, b, publicURL, notifier.SendHostBookingCancellation)
+	notifier.SendBookingCancellation(ctx, config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
+	sendHostNotification(ctx, repo, notifier, config, b, publicURL, notifier.SendHostBookingCancellation)
 }
 
 func NewManualPaymentConfirmHandler(repo paymentRepository) http.Handler {
@@ -711,7 +711,7 @@ func sendConfirmationNotification(r *http.Request, repo cancellationNotifyReposi
 		return
 	}
 	notifier.SendBookingConfirmation(r.Context(), config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
-	sendHostNotification(r, repo, notifier, config, b, publicURL, notifier.SendHostPaymentConfirmed)
+	sendHostNotification(r.Context(), repo, notifier, config, b, publicURL, notifier.SendHostPaymentConfirmed)
 }
 
 func sendHostPaymentReferenceNotification(r *http.Request, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
@@ -719,19 +719,19 @@ func sendHostPaymentReferenceNotification(r *http.Request, repo cancellationNoti
 	if err != nil {
 		return
 	}
-	sendHostNotification(r, repo, notifier, config, b, publicURL, notifier.SendHostPaymentReference)
+	sendHostNotification(r.Context(), repo, notifier, config, b, publicURL, notifier.SendHostPaymentReference)
 }
 
-func sendRescheduleNotification(r *http.Request, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
+func sendRescheduleNotification(ctx context.Context, repo cancellationNotifyRepository, notifier *email.Notifier, b booking.Booking, publicURL string) {
 	config, err := repo.LoadEventConfigByPageSlug(b.PageSlug, b.EventSlug)
 	if err != nil {
 		return
 	}
-	notifier.SendBookingConfirmation(r.Context(), config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
-	sendHostNotification(r, repo, notifier, config, b, publicURL, notifier.SendHostBookingRescheduled)
+	notifier.SendBookingConfirmation(ctx, config, b, links.BookingManageURL(publicURL, b.UID, b.ManageToken))
+	sendHostNotification(ctx, repo, notifier, config, b, publicURL, notifier.SendHostBookingRescheduled)
 }
 
-func sendHostNotification(r *http.Request, repo any, notifier *email.Notifier, config booking.EventConfig, b booking.Booking, publicURL string, send func(context.Context, booking.EventConfig, booking.Booking, string, string)) {
+func sendHostNotification(ctx context.Context, repo any, notifier *email.Notifier, config booking.EventConfig, b booking.Booking, publicURL string, send func(context.Context, booking.EventConfig, booking.Booking, string, string)) {
 	hostRepo, ok := repo.(hostEmailRepository)
 	if !ok {
 		return
@@ -740,7 +740,7 @@ func sendHostNotification(r *http.Request, repo any, notifier *email.Notifier, c
 	if err != nil {
 		return
 	}
-	send(r.Context(), config, b, hostEmail, links.WorkspaceBookingURL(publicURL, b.PageSlug, b.UID))
+	send(ctx, config, b, hostEmail, links.WorkspaceBookingURL(publicURL, b.PageSlug, b.UID))
 }
 
 func organizerEmailForHost(repo any, hostUserUID string) string {

@@ -78,7 +78,7 @@ func TestLoginSuccessCreatesSessionCookie(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
-	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+	newLoginHandler(repo, RouterConfig{}).ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -107,7 +107,7 @@ func TestLoginMemberDefaultsToFirstAccessibleWorkspace(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
-	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+	newLoginHandler(repo, RouterConfig{}).ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -123,7 +123,7 @@ func TestLoginRedirectsAuthenticatedMemberToFirstAccessibleWorkspace(t *testing.
 	addMemberSession(req, repo.recordingBookingRepository)
 	recorder := httptest.NewRecorder()
 
-	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+	newLoginHandler(repo, RouterConfig{}).ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -147,13 +147,13 @@ func TestLoginMemberWithoutWorkspaceShowsAssignmentMessage(t *testing.T) {
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
-	newLoginHandler(repo, false).ServeHTTP(recorder, request)
+	newLoginHandler(repo, RouterConfig{}).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusSeeOther || recorder.Header().Get("Location") != "/login?workspace=missing" {
 		t.Fatalf("status/location = %d/%q, want workspace message redirect", recorder.Code, recorder.Header().Get("Location"))
 	}
 	messageRecorder := httptest.NewRecorder()
-	newLoginHandler(repo, false).ServeHTTP(messageRecorder, httptest.NewRequest(http.MethodGet, "/login?workspace=missing", nil))
+	newLoginHandler(repo, RouterConfig{}).ServeHTTP(messageRecorder, httptest.NewRequest(http.MethodGet, "/login?workspace=missing", nil))
 	if messageRecorder.Code != http.StatusOK || !strings.Contains(messageRecorder.Body.String(), "No workspace is assigned to this account") {
 		t.Fatalf("message status/body = %d/%s", messageRecorder.Code, messageRecorder.Body.String())
 	}
@@ -166,7 +166,7 @@ func TestLoginFailureDoesNotCreateSession(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
-	newLoginHandler(repo, false).ServeHTTP(recorder, req)
+	newLoginHandler(repo, RouterConfig{}).ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
@@ -201,7 +201,7 @@ func TestLoginSanitizesNextRedirect(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			recorder := httptest.NewRecorder()
 
-			newLoginHandler(repo, false).ServeHTTP(recorder, req)
+			newLoginHandler(repo, RouterConfig{}).ServeHTTP(recorder, req)
 
 			if recorder.Code != http.StatusSeeOther {
 				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)
@@ -220,7 +220,7 @@ func TestLoginSuccessCreatesSecureSessionCookieWhenConfigured(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
-	newLoginHandler(repo, true).ServeHTTP(recorder, req)
+	newLoginHandler(repo, RouterConfig{SecureCookies: true}).ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusSeeOther)

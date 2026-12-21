@@ -12,7 +12,7 @@ Calendar integration reads busy time from private iCal URLs. Confirmed bookings 
 
 ## Architecture
 
-- Go 1.25.12 application with `chi`, `templ`, and `go-sqlite3`.
+- Go 1.26.12 application with `chi`, `templ`, and `go-sqlite3`.
 - Server-rendered HTML with local htmx, Alpine, CSS, and JavaScript assets.
 - One GoMeet process per SQLite database.
 - SQLite is the durable store for users, sessions, workspaces, events, bookings, calendar sources, busy windows, payment history, and queued email.

@@ -25,6 +25,7 @@ import (
 	"gomeet/internal/calendarwrite"
 	"gomeet/internal/email"
 	"gomeet/internal/google"
+	"gomeet/internal/httpapi"
 	"gomeet/internal/sqlite"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -43,6 +44,8 @@ const (
 )
 
 type config struct {
+	OIDC                             httpapi.OIDCConfig
+	MCP                              httpapi.MCPConfig
 	Environment                      string
 	Addr                             string
 	DatabasePath                     string
@@ -101,6 +104,8 @@ func main() {
 	repo.EmailDeliveryStaleTimeout = config.EmailDeliveryStaleTimeout
 	status := &workerStatus{}
 	handler, err := app.NewHandlerWithConfig(db, app.Config{
+		OIDC:                             config.OIDC,
+		MCP:                              config.MCP,
 		EmailSender:                      sender,
 		PublicURL:                        config.PublicURL,
 		SecureCookies:                    config.SecureCookies,
@@ -540,6 +545,41 @@ func configFromEnv() (config, error) {
 		CalendarSyncInterval:             calendarSyncInterval,
 		CalendarFreshnessThreshold:       calendarFreshnessThreshold,
 		TrustedProxyCIDRs:                trustedProxyCIDRs,
+	}
+	config.OIDC.Enabled, err = boolEnvOrDefault("GOMEET_OIDC_ENABLED", false)
+	if err != nil {
+		return config, err
+	}
+	config.OIDC.Issuer = strings.TrimSpace(os.Getenv("GOMEET_OIDC_ISSUER"))
+	config.OIDC.ClientID = strings.TrimSpace(os.Getenv("GOMEET_OIDC_CLIENT_ID"))
+	config.OIDC.ClientSecret = os.Getenv("GOMEET_OIDC_CLIENT_SECRET")
+	if err := config.OIDC.Validate(config.PublicURL); err != nil {
+		return config, err
+	}
+	if config.OIDC.Enabled && environment == productionEnvironment && !strings.HasPrefix(config.OIDC.Issuer, "https://") {
+		return config, fmt.Errorf("GOMEET_OIDC_ISSUER must use HTTPS in production")
+	}
+	config.MCP.OAuth, err = boolEnvOrDefault("GOMEET_MCP_OAUTH", false)
+	if err != nil {
+		return config, err
+	}
+	config.MCP.Admin, err = boolEnvOrDefault("GOMEET_MCP_ADMIN", false)
+	if err != nil {
+		return config, err
+	}
+	config.MCP.Enabled, err = boolEnvOrDefault("GOMEET_MCP_ENABLED", false)
+	if err != nil {
+		return config, err
+	}
+	config.MCP.Write, err = boolEnvOrDefault("GOMEET_MCP_WRITE", false)
+	if err != nil {
+		return config, err
+	}
+	config.MCP.Token = os.Getenv("GOMEET_MCP_TOKEN")
+	config.MCP.HostEmail = strings.TrimSpace(os.Getenv("GOMEET_MCP_HOST_EMAIL"))
+	config.MCP.Page = strings.TrimSpace(envOrDefault("GOMEET_MCP_PAGE", "default"))
+	if err := config.MCP.Validate(config.OIDC.Enabled); err != nil {
+		return config, err
 	}
 	config.GoogleOAuth = google.OAuthConfig{
 		ClientID:     strings.TrimSpace(os.Getenv("GOMEET_GOOGLE_CLIENT_ID")),

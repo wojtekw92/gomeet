@@ -178,8 +178,24 @@ func Migrate(db *sql.DB) error {
 	if err := migrateVersion26(db); err != nil {
 		return err
 	}
+	return migrateVersion27(db)
+}
 
-	return nil
+func migrateVersion27(db *sql.DB) error {
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS oidc_identities (
+ issuer TEXT NOT NULL, subject TEXT NOT NULL,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ PRIMARY KEY(issuer,subject), UNIQUE(issuer,user_id)
+ );
+ CREATE TABLE IF NOT EXISTS oidc_flows (
+ state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL,
+ verifier TEXT NOT NULL, nonce TEXT NOT NULL, next TEXT NOT NULL,
+ link_user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL
+ )`)
+	if err != nil {
+		return fmt.Errorf("create OIDC tables: %w", err)
+	}
+	return recordMigration(db, 27)
 }
 
 func migrateVersion26(db *sql.DB) error {

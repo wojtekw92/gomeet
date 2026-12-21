@@ -1,14 +1,21 @@
-FROM golang:1.25.12-bookworm@sha256:ea341baa9bd5ba6784f6d7161ace70544349a6242d54d34a0fbfd2c4d51c9d58 AS build
-
-ARG VERSION=development
-ARG COMMIT=unknown
+FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 
 WORKDIR /src
 
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY . .
+COPY cmd/ cmd/
+COPY internal/ internal/
+RUN mkdir -p /out/licenses && cp /usr/local/go/LICENSE /out/licenses/Go \
+    && go list -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Dir}}{{end}}{{end}}' ./cmd/gomeet | sort -u | \
+    while read -r dir; do \
+        [ -n "$dir" ] || continue; \
+        cp "$dir/LICENSE" "/out/licenses/$(echo "${dir#/go/pkg/mod/}" | tr / _)" || exit 1; \
+    done
+
+ARG VERSION=development
+ARG COMMIT=unknown
 RUN CGO_ENABLED=1 go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
     -o /out/gomeet ./cmd/gomeet
@@ -23,6 +30,17 @@ RUN apt-get update \
     && install -d -m 0700 -o gomeet -g gomeet /data
 
 COPY --from=build /out/gomeet /usr/local/bin/gomeet
+COPY --from=build /out/licenses/ /usr/share/doc/gomeet/licenses/
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/gomeet/
+
+ARG VERSION=development
+ARG COMMIT=unknown
+LABEL org.opencontainers.image.title="GoMeet" \
+      org.opencontainers.image.description="Self-hosted scheduling with SQLite, calendar sync, and MCP" \
+      org.opencontainers.image.source="https://github.com/wojtekw92/gomeet" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$COMMIT"
 
 ENV GOMEET_ADDR=:8080
 ENV GOMEET_DB_PATH=/data/gomeet.db

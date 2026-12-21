@@ -68,7 +68,7 @@ templ SetupPage(errorText string) {
 	</html>
 }
 
-templ LoginPage(errorText string, next string) {
+templ LoginPage(errorText string, next string, sso bool) {
 	<!doctype html>
 	<html lang="en">
 		@AppHead("Sign in - GoMeet")
@@ -81,10 +81,17 @@ templ LoginPage(errorText string, next string) {
 					if errorText != "" {
 						<p class="form-status error-status" role="alert">{ errorText }</p>
 					}
+					if sso {
+						<a class="button" href={ templ.URL("/auth/oidc/login?next=" + next) }>Sign in with SSO</a>
+					}
 					<form class="event-config-form" method="post" action={ templ.URL("/login?next=" + next) }>
 						<label class="field"><span>Email</span><input type="email" name="email" required/></label>
 						<label class="field"><span>Password</span><input type="password" name="password" required/></label>
 						<button class="button" type="submit">Sign in</button>
+						if sso {
+							<small>First time using SSO? Enter your GoMeet email and password above, then connect your identity provider.</small>
+							<button class="text-button" type="submit" formaction={ templ.URL("/auth/oidc/link?next=" + next) }>Link single sign-on</button>
+						}
 					</form>
 				</section>
 			</main>

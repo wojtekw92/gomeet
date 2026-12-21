@@ -1,5 +1,7 @@
 .git
 .release-artifacts
+release-artifacts
+deploy/k3s/secret.yaml
 .opencode
 bin
 dist

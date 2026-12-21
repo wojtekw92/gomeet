@@ -4,9 +4,11 @@ This guide is for running GoMeet as a small production service. Keep the app pri
 
 ## Single-server quick start
 
-For a fresh install from source with Docker Compose and Caddy, run these steps from the repository root. Use one GoMeet instance and the bundled SQLite volume.
+For a fresh install with Docker Compose and Caddy, run these steps from the repository root. Use one GoMeet instance and the bundled SQLite volume.
 
-1. If `.env` does not exist, run `install -m 0600 .env.example .env`. Set `GOMEET_DOMAIN` (hostname only), `GOMEET_PUBLIC_URL` (`https://` plus that hostname), `ACME_EMAIL`, and your SMTP settings (STARTTLS). Keep the example's Caddy proxy address and local image tag.
+**Prebuilt image (Linux/amd64):** use the matching Git tag for the Compose files. In step 1 set `GOMEET_IMAGE=ghcr.io/wojtekw92/gomeet:v1.0.0-rc.1` or the digest from the [release](https://github.com/wojtekw92/gomeet/releases/tag/v1.0.0-rc.1). In step 2 replace `docker compose build gomeet` with `docker compose pull gomeet`. To deploy from the release archive instead, verify its SHA-256, run `docker load -i gomeet-linux-amd64.docker.tar.gz`, set `GOMEET_IMAGE=gomeet:v1.0.0-rc.1`, and skip both the build and pull.
+
+1. If `.env` does not exist, run `install -m 0600 .env.example .env`. Set `GOMEET_DOMAIN` (hostname only), `GOMEET_PUBLIC_URL` (`https://` plus that hostname), `ACME_EMAIL`, and your SMTP settings (STARTTLS). Keep the example's Caddy proxy address. Use the local image tag when building from source.
 2. In Bash, build and create the first admin before opening the site. Replace the email below. Keep the password in your password manager.
 
 ```bash

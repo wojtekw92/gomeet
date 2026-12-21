@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -238,7 +239,7 @@ func handleEventBookingWithConfig(w http.ResponseWriter, r *http.Request, repo e
 		return
 	}
 	if notifier != nil {
-		sendCreatedBookingNotification(r, repo, notifier, config, saved, publicURL)
+		sendCreatedBookingNotification(r.Context(), repo, notifier, config, saved, publicURL)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -248,16 +249,16 @@ func handleEventBookingWithConfig(w http.ResponseWriter, r *http.Request, repo e
 	}
 }
 
-func sendCreatedBookingNotification(r *http.Request, repo eventRepository, notifier *email.Notifier, config booking.EventConfig, saved booking.Booking, publicURL string) {
+func sendCreatedBookingNotification(ctx context.Context, repo eventRepository, notifier *email.Notifier, config booking.EventConfig, saved booking.Booking, publicURL string) {
 	manageURL := links.BookingManageURL(publicURL, saved.UID, saved.ManageToken)
 	if saved.Status == booking.BookingStatusPending && saved.PaymentStatus == booking.PaymentStatusPending {
-		notifier.SendBookingPendingPayment(r.Context(), config, saved, manageURL)
-		sendHostNotification(r, repo, notifier, config, saved, publicURL, notifier.SendHostPaidHold)
+		notifier.SendBookingPendingPayment(ctx, config, saved, manageURL)
+		sendHostNotification(ctx, repo, notifier, config, saved, publicURL, notifier.SendHostPaidHold)
 		return
 	}
 	if saved.Status == booking.BookingStatusConfirmed {
-		notifier.SendBookingConfirmation(r.Context(), config, saved, manageURL)
-		sendHostNotification(r, repo, notifier, config, saved, publicURL, notifier.SendHostBookingConfirmed)
+		notifier.SendBookingConfirmation(ctx, config, saved, manageURL)
+		sendHostNotification(ctx, repo, notifier, config, saved, publicURL, notifier.SendHostBookingConfirmed)
 	}
 }
 

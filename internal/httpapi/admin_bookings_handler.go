@@ -184,7 +184,7 @@ func handleAdminCancelBooking(w http.ResponseWriter, r *http.Request, repo admin
 	}
 	if notifier != nil {
 		if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
-			sendCancellationNotification(r, repo, notifier, cancelled, publicURL)
+			sendCancellationNotification(r.Context(), repo, notifier, cancelled, publicURL)
 		}
 	}
 
@@ -223,7 +223,7 @@ func handleAdminPageCancelBooking(w http.ResponseWriter, r *http.Request, repo a
 	}
 	if notifier != nil {
 		if cancelled, err := repo.LoadBookingByUID(uid); err == nil {
-			sendCancellationNotification(r, repo, notifier, cancelled, publicURL)
+			sendCancellationNotification(r.Context(), repo, notifier, cancelled, publicURL)
 		}
 	}
 

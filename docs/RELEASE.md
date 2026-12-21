@@ -15,7 +15,11 @@ git tag -a v1.0.0-rc.1 -m "GoMeet v1.0.0-rc.1"
 git push origin v1.0.0-rc.1
 ```
 
-Pushing a `v*` tag runs `.github/workflows/release-candidate.yml`, which collects the full exact-candidate evidence bundle and uploads the checksummed binary, candidate image identity, vulnerability, race, browser, Docker, and backup/restore logs. The workflow can also be dispatched manually with an explicit release version before tagging.
+Pushing `vX.Y.Z-rc.N` or `vX.Y.Z` runs `.github/workflows/release-candidate.yml`. It checks the tagged commit, uploads the evidence and exports the tested Linux/amd64 image. Only the separate publishing job can write packages and releases. It loads the archive, verifies its checksum and version, pushes `ghcr.io/wojtekw92/gomeet:<tag>`, then publishes a GitHub release with a downloadable image and SHA-256. RCs are prereleases. Only stable tags update `latest`. Manual dispatch runs checks without publishing.
+
+**First publication:** GitHub Container Registry packages start private. From [GoMeet package settings](https://github.com/users/wojtekw92/packages/container/gomeet/settings), select **Change visibility → Public**. Confirm that an anonymous pull works using an empty Docker configuration: `docker --config "$(mktemp -d)" pull ghcr.io/wojtekw92/gomeet:v1.0.0-rc.1`. Subsequent tags inherit package visibility.
+
+For a local release rehearsal, set `GOMEET_RELEASE_IMAGE=gomeet:v1.0.0-rc.1` on the evidence command to keep the tested image under that tag. The script does not log in or push.
 
 Guidance:
 

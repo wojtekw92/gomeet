@@ -566,6 +566,12 @@ if [ "$RUN_BACKUP" -eq 1 ] && [ "$SYNTAX_ONLY" -eq 0 ] && [ -n "$DOCKER_CANDIDAT
         scripts/docker-smoke.sh --backup-restore
 fi
 
+# Retain a second local tag only after every check passed on a clean commit.
+# Publication is a separate step, with no registry credentials in this script.
+if [ "$STATUS" -eq 0 ] && [ "$RELEASE_EVIDENCE_CANDIDATE" -eq 1 ] && [ -n "${GOMEET_RELEASE_IMAGE:-}" ]; then
+    run_command docker-release-tag docker tag "$DOCKER_CANDIDATE_IMAGE_ID" "$GOMEET_RELEASE_IMAGE"
+fi
+
 cleanup_docker_candidate
 
 record ""

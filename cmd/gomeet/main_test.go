@@ -849,6 +849,9 @@ func clearSMTPEnv(t *testing.T) {
 
 func setDevelopmentConfigEnv(t *testing.T) {
 	t.Helper()
+	for _, key := range []string{"GOMEET_OIDC_ENABLED", "GOMEET_MCP_ENABLED", "GOMEET_MCP_ADMIN", "GOMEET_MCP_OAUTH", "GOMEET_MCP_TOKEN", "GOMEET_MCP_HOST_EMAIL", "GOMEET_MCP_PAGE", "GOMEET_MCP_WRITE"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("GOMEET_ENV", "development")
 	t.Setenv("GOMEET_PUBLIC_URL", "")
 	t.Setenv("GOMEET_SECURE_COOKIES", "false")
@@ -876,6 +879,56 @@ func setProductionConfigEnv(t *testing.T) {
 	t.Setenv("GOMEET_SMTP_FROM", "noreply@example.com")
 	t.Setenv("GOMEET_HTTP_SETUP_ENABLED", "false")
 	t.Setenv("GOMEET_SMTP_REQUIRE_TLS", "true")
+}
+
+func TestDelegatedMCPConfig(t *testing.T) {
+	setProductionConfigEnv(t)
+	t.Setenv("GOMEET_MCP_ENABLED", "true")
+	t.Setenv("GOMEET_MCP_ADMIN", "true")
+	if _, err := configFromEnv(); err == nil || !strings.Contains(err.Error(), "GOMEET_MCP_OAUTH") {
+		t.Fatal("admin requires OAuth", err)
+	}
+	t.Setenv("GOMEET_MCP_OAUTH", "true")
+	if _, err := configFromEnv(); err == nil || !strings.Contains(err.Error(), "GOMEET_OIDC_ENABLED") {
+		t.Fatal("OAuth requires provider", err)
+	}
+	t.Setenv("GOMEET_OIDC_ENABLED", "true")
+	t.Setenv("GOMEET_OIDC_ISSUER", "http://id.example.com")
+	t.Setenv("GOMEET_OIDC_CLIENT_ID", "web")
+	t.Setenv("GOMEET_OIDC_CLIENT_SECRET", "secret")
+	if _, err := configFromEnv(); err == nil || !strings.Contains(err.Error(), "GOMEET_OIDC_ISSUER") {
+		t.Fatal("issuer must use HTTPS", err)
+	}
+	t.Setenv("GOMEET_OIDC_ISSUER", "https://id.example.com")
+	cfg, err := configFromEnv()
+	if err != nil || !cfg.MCP.Admin || !cfg.MCP.OAuth || !cfg.OIDC.Enabled || cfg.MCP.Write {
+		t.Fatal("delegated configuration", err)
+	}
+	t.Setenv("GOMEET_MCP_TOKEN", strings.Repeat("a", 64))
+	if _, err := configFromEnv(); err == nil {
+		t.Fatal("accepted static token in delegated mode")
+	}
+}
+
+func TestMCPRequiresScopedToken(t *testing.T) {
+	setDevelopmentConfigEnv(t)
+	t.Setenv("GOMEET_MCP_ENABLED", "true")
+	t.Setenv("GOMEET_MCP_TOKEN", "short")
+	t.Setenv("GOMEET_MCP_HOST_EMAIL", "")
+	t.Setenv("GOMEET_MCP_PAGE", "sales")
+	t.Setenv("GOMEET_MCP_WRITE", "")
+	if _, err := configFromEnv(); err == nil || !strings.Contains(err.Error(), "GOMEET_MCP_TOKEN") {
+		t.Fatalf("weak token: %v", err)
+	}
+	t.Setenv("GOMEET_MCP_TOKEN", strings.Repeat("a", 64))
+	if _, err := configFromEnv(); err == nil || !strings.Contains(err.Error(), "GOMEET_MCP_HOST_EMAIL") {
+		t.Fatalf("missing host: %v", err)
+	}
+	t.Setenv("GOMEET_MCP_HOST_EMAIL", "host@example.com")
+	cfg, err := configFromEnv()
+	if err != nil || !cfg.MCP.Enabled || cfg.MCP.Write || cfg.MCP.Page != "sales" {
+		t.Fatalf("expected read-only MCP for sales: %v", err)
+	}
 }
 
 func TestConfigFromEnvReadsGoogleCalendarCredentials(t *testing.T) {
