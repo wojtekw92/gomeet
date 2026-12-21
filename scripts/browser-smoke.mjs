@@ -54,6 +54,8 @@ try {
 }
 
 async function checkLayout(page, view) {
+  // Resizing during a cross-document CSS transition invalidates Chrome's snapshot.
+  await page.eval(`document.activeViewTransition?.finished`);
   for (const width of [320, 390, 640, 768, 921, 1001, 1024, 1440]) {
     await page.call("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });
     await page.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
@@ -195,6 +197,7 @@ function assertNoBrowserErrors() {
 async function disableHeadlessViewTransitions(page) {
   await page.call("Page.addScriptToEvaluateOnNewDocument", {
     source: `
+      window.addEventListener("pagereveal", event => event.viewTransition?.skipTransition());
       Object.defineProperty(Document.prototype, "startViewTransition", {
         configurable: true,
         value: undefined,
