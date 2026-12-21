@@ -116,7 +116,7 @@ document.addEventListener("click", async function (event) {
   }
   restoreGuestEmails(target, guestEmails);
   localizeBookingTimes(target);
-  focusUpdatedCalendar(target);
+  focusUpdatedCalendar(target, link);
   window.history.replaceState(null, "", link.href);
 });
 
@@ -140,7 +140,7 @@ document.addEventListener("htmx:afterSwap", function (event) {
   }
   restoreBookingFields(event.detail.target, window.gomeetCalendarState || {});
   localizeBookingTimes(event.detail.target);
-  focusUpdatedCalendar(event.detail.target);
+  focusUpdatedCalendar(event.detail.target, event.detail.requestConfig.elt);
 });
 
 document.addEventListener("change", function (event) {
@@ -308,11 +308,11 @@ function browserTimezone() {
   }
 }
 
-function focusUpdatedCalendar(target) {
-  if (window.matchMedia("(max-width: 920px)").matches) {
+function focusUpdatedCalendar(target, link) {
+  if (link.matches(".month-day") && window.matchMedia("(max-width: 1000px)").matches) {
     const times = target.querySelector("#booking-times");
     if (times) {
-      times.focus();
+      times.focus({ preventScroll: true });
       const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
       times.scrollIntoView({ behavior, block: "start" });
       return;
@@ -715,6 +715,12 @@ function availabilityRow(weekday, start, end) {
   return row;
 }
 
+const narrowEditor = window.matchMedia("(max-width: 720px)");
+narrowEditor.addEventListener("change", () => {
+  const exactEditor = document.querySelector("[data-availability-exact-editor]");
+  if (narrowEditor.matches && exactEditor) exactEditor.open = true;
+});
+
 function initializeAvailabilityCalendar(editor) {
   const calendar = editor.querySelector("[data-availability-calendar]");
   if (!calendar || calendar.classList.contains("is-enhanced")) {
@@ -722,8 +728,8 @@ function initializeAvailabilityCalendar(editor) {
   }
   calendar.classList.add("is-enhanced");
   const exactEditor = editor.querySelector("[data-availability-exact-editor]");
-  if (exactEditor && window.matchMedia("(min-width: 721px)").matches) {
-    exactEditor.open = false;
+  if (exactEditor) {
+    exactEditor.open = narrowEditor.matches;
   }
   updateAvailabilityCalendarTimezone(editor);
   requestAnimationFrame(() => scrollAvailabilityCalendar(editor));

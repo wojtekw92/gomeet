@@ -53,6 +53,24 @@ try {
   await shutdown(exitCode);
 }
 
+async function checkLayout(page, view) {
+  for (const width of [320, 390, 640, 768, 921, 1001, 1024, 1440]) {
+    await page.call("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });
+    await page.eval(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    const overflow = await page.value(`Array.from(document.querySelectorAll('html,body,main,section,div,form,article,aside,nav,header,fieldset,label,details'))
+      .filter(el => el.checkVisibility() && el.clientWidth && el.scrollWidth > el.clientWidth + 2 && !['auto','scroll'].includes(getComputedStyle(el).overflowX))
+      .map(el => (el.className || el.tagName) + ':' + el.clientWidth + '/' + el.scrollWidth).join(' ')`);
+    if (overflow) browserErrors.push(`${view} ${width}px: ${overflow}`);
+    await assert(page, `Array.from(document.querySelectorAll('.booking-shell')).every(el => el.scrollHeight <= el.clientHeight + 1)`,
+      `${view} ${width}px: booking content fits vertically`);
+    if (view === "editor" && width <= 720) {
+      await assert(page, `document.querySelector('[name=availability_start]').getBoundingClientRect().width >= 120`,
+        `editor ${width}px: time input is visible and readable`);
+    }
+  }
+  await page.call("Emulation.clearDeviceMetricsOverride");
+}
+
 async function captureWorkspaceViews(page) {
   const outputDir = process.env.GOMEET_BROWSER_SCREENSHOT_DIR;
   if (!outputDir) {
@@ -313,6 +331,7 @@ async function createAndEditWorkspaceEvent(page) {
 
   await page.navigate(`${baseURL}/app/pages/default/workspace/events/browser-smoke/edit`);
   await page.waitForExpr(`document.querySelector("h1")?.textContent.includes("Edit event")`, "edit event page");
+  await checkLayout(page, 'editor');
   await page.eval(`document.querySelector("[data-availability-day='Monday'] [data-add-availability]").click()`);
   await page.waitForExpr(`document.querySelectorAll("[data-availability-day='Monday'] .availability-row").length === 2`, "availability range added");
   await page.eval(`document.querySelector("[data-availability-day='Monday'] .availability-row:last-child [data-remove-availability]").click()`);
@@ -356,6 +375,8 @@ async function createAndEditWorkspaceEvent(page) {
   await page.eval(`document.querySelector("form.event-config-form").requestSubmit()`);
   await page.waitForExpr(`location.pathname === "/app/pages/default/workspace"`, "edited event redirect");
   await page.waitForExpr(`document.body.textContent.includes("Edited automated browser smoke event")`, "edited event card");
+  await page.eval(`document.querySelectorAll('.calendar-source-add').forEach(el => el.open = true)`);
+  await checkLayout(page, 'workspace');
 }
 
 async function smokePublicBooking(page) {
@@ -365,6 +386,7 @@ async function smokePublicBooking(page) {
   await page.navigate(`${baseURL}/pages/default/events/browser-smoke?view=month&date=${dateText}`);
   await page.waitForExpr(`document.querySelector("#booking-calendar") && window.htmx && window.Alpine`, "booking page scripts");
   await page.waitForExpr(`document.querySelector("[data-booking-timezone]")?.textContent === "America/New_York"`, "invitee timezone detected");
+  await checkLayout(page, 'month');
   await assert(page, `
     (() => {
       const slot = document.querySelector("input[name='start_at'][data-slot-start]");
@@ -392,7 +414,11 @@ async function smokePublicBooking(page) {
     })`, "no CDN resources loaded");
 
   await page.eval(`window.__gomeetSmokeMarker = "preserve-page"`);
+  await page.call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await page.eval(`document.querySelector('a.selected-day').click()`);
+  await page.waitForExpr(`document.activeElement.id === 'booking-times'`, "mobile day selection moves to times");
   await clickLinkText(page, "Next month");
+  await assert(page, `document.activeElement.matches('[data-calendar-heading]')`, "mobile navigation stays on calendar");
   await page.waitForExpr(`window.__gomeetSmokeMarker === "preserve-page"`, "month navigation did not reload page shell");
   await clickLinkText(page, "Previous month");
   await clickLinkText(page, "Week");
@@ -414,6 +440,7 @@ async function smokePublicBooking(page) {
 
   await page.navigate(`${baseURL}/pages/default/events/browser-smoke?view=week&date=${dateText}`);
   await page.waitForExpr(`document.querySelector(".week-grid[aria-label='Available week']")`, "booking week before submit");
+  await checkLayout(page, 'week');
   await page.eval(setValueExpr("input[name=customer_name]", "Ada Browser"));
   await page.eval(setValueExpr("input[name=customer_email]", "ada-browser@example.com"));
   await page.eval(setValueExpr("input[name=customer_phone]", "+48123123123"));
@@ -422,6 +449,7 @@ async function smokePublicBooking(page) {
   await page.eval(setValueExpr("input[name=guest_email]", "guest-browser@example.com"));
   await selectFirstSlot(page);
   await page.waitForExpr(`!document.querySelector("[data-confirmation-step]").hidden`, "slot selection confirmation shown");
+  await checkLayout(page, 'confirmation');
   const selectedStart = await page.value(`document.querySelector("input[name=start_at]:checked")?.value`);
   if (!selectedStart) {
     throw new Error("selected slot value was empty");
@@ -429,6 +457,7 @@ async function smokePublicBooking(page) {
   await page.eval(`document.querySelector("form.booking-flow").requestSubmit()`);
   await page.waitForExpr(`location.pathname.startsWith("/bookings/") && location.pathname.endsWith("/success")`, "booking success redirect");
   await page.waitForExpr(`document.body.textContent.includes("You're booked")`, "booking success page");
+  await checkLayout(page, 'success');
 
   await page.navigate(`${baseURL}/pages/default/events/browser-smoke?view=week&date=${dateText}`);
   await page.waitForExpr(`document.querySelector("#booking-calendar")`, "booking page after submit");
@@ -519,6 +548,7 @@ async function smokeAdminUsersPage(page) {
   await page.eval(setValueExpr(`.admin-create-panel input[name=password]`, "change-me"));
   await clickButtonText(page, "Create login user");
   await page.waitForExpr(`document.body.textContent.includes(${JSON.stringify(managedEmail)})`, "managed user created");
+  await checkLayout(page, 'admin');
 
   await page.eval(`
     (() => {

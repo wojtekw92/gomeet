@@ -2,6 +2,26 @@
 
 This guide is for running GoMeet as a small production service. Keep the app private behind an HTTPS reverse proxy and put bot/WAF protection at the edge.
 
+## Single-server quick start
+
+For a fresh install from source with Docker Compose and Caddy, run these steps from the repository root. Use one GoMeet instance and the bundled SQLite volume.
+
+1. If `.env` does not exist, run `install -m 0600 .env.example .env`. Set `GOMEET_DOMAIN` (hostname only), `GOMEET_PUBLIC_URL` (`https://` plus that hostname), `ACME_EMAIL`, and your SMTP settings (STARTTLS). Keep the example's Caddy proxy address and local image tag.
+2. In Bash, build and create the first admin before opening the site. Replace the email below. Keep the password in your password manager.
+
+```bash
+export COMPOSE_FILE=compose.yaml:compose.caddy.yaml
+docker compose config --quiet
+docker compose build gomeet
+read -rs -p 'Admin password: ' admin_password
+docker compose run --rm gomeet bootstrap-admin -email admin@example.com -name Admin -password "$admin_password"
+unset admin_password
+```
+
+3. After bootstrap succeeds, point DNS at this server and allow inbound TCP 80 and 443. In the same shell run `docker compose up -d --no-build` and `docker compose ps`. Check `curl -fsS https://meet.example.com/readyz` using your actual hostname. Use the same `COMPOSE_FILE` for subsequent operations.
+4. Sign in, create one free event, and add your busy calendar. Verify an existing busy time disappears after sync. [Google write-back](GOOGLE_CALENDAR.md) is separate from busy-time import. Book from a phone with a second email address, check both inboxes, reschedule, then cancel and check the slot reopens. Schedule [backups](#sqlite-backup-and-restore) with `scripts/backup-compose.sh` and keep a copy off the server.
+5. Before switching links, stop taking new bookings through the old scheduler and verify its upcoming bookings still block time in GoMeet. Keep the old service available for managing those appointments.
+
 ## Docker Compose Deployment Path
 
 Docker Compose is the supported container deployment path. It builds the app image locally, runs one GoMeet instance, stores SQLite data in a named volume mounted at `/data`, and binds the service to localhost for a reverse proxy.
@@ -101,7 +121,7 @@ curl -I "https://${GOMEET_DOMAIN}/healthz"
 curl -fsS "https://${GOMEET_DOMAIN}/readyz"
 ```
 
-`deploy/Caddyfile` redirects HTTP to the canonical HTTPS host, emits HSTS and defensive headers, limits request bodies, writes JSON access logs, and proxies only over the private Compose network. Add separate redirect-only site blocks for every alias domain. Stock Caddy does not provide authoritative bot challenges or sophisticated per-client rate limiting; put a CDN/WAF in front or use a reviewed Caddy rate-limit build before broad public exposure.
+`deploy/Caddyfile` redirects HTTP to the canonical HTTPS host, emits HSTS and defensive headers, limits request bodies, and proxies only over the private Compose network. Its JSON access logs omit request URIs and request/response headers to keep private links out of access logs. Add separate redirect-only site blocks for every alias domain. Stock Caddy does not provide authoritative bot challenges or sophisticated per-client rate limiting; put a CDN/WAF in front or use a reviewed Caddy rate-limit build before broad public exposure.
 
 ## Systemd Deployment Path
 

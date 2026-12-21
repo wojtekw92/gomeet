@@ -26,6 +26,14 @@ http://{$GOMEET_DOMAIN} {
 
 	log {
 		output stdout
-		format json
+		# Booking links and OAuth codes can appear in URLs and redirect headers.
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+			}
+		}
 	}
 }

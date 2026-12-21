@@ -1,4 +1,5 @@
 .git
+.release-artifacts
 .opencode
 bin
 dist

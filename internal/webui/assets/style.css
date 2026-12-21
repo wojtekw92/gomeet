@@ -723,6 +723,7 @@ h1 {
 
 .preview-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 18px;
 }
@@ -899,7 +900,7 @@ h1 {
   display: grid;
   gap: 0;
   grid-template-columns: minmax(230px, 270px) minmax(420px, 1fr) minmax(230px, 280px);
-  height: min(720px, calc(100vh - 110px));
+  overflow-wrap: anywhere;
   margin: 0 auto;
   max-width: 1180px;
   min-height: 600px;
@@ -1047,8 +1048,17 @@ h1 {
   min-width: 0;
 }
 
+.booking-calendar-region:has(.week-grid) {
+  grid-column: span 2;
+}
+
+.booking-panel:has(.week-form-note) {
+  display: none;
+}
+
 .booking-panel {
   border-left: 1px solid #e7e0d8;
+  max-height: clamp(600px, 100vh - 110px, 720px);
   align-content: start;
   display: grid;
   gap: 18px;
@@ -1162,6 +1172,7 @@ h1 {
 .calendar-toolbar {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   justify-content: space-between;
   margin-bottom: 18px;
@@ -1330,6 +1341,7 @@ h1 {
 }
 
 .compact-slot {
+  min-height: 44px;
   align-items: center;
   background: #fbf7f1;
   border: 1px solid #eadfd3;
@@ -3313,7 +3325,7 @@ select:focus-visible {
   margin: 20px 30px 0;
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1120px) {
   .people-admin-layout {
     grid-template-columns: 1fr;
   }
@@ -3321,7 +3333,9 @@ select:focus-visible {
   .admin-create-panel {
     position: static;
   }
+}
 
+@media (max-width: 1000px) {
   .event-editor-layout {
     grid-template-columns: 1fr;
   }
@@ -3403,9 +3417,11 @@ select:focus-visible {
     justify-self: start;
   }
 
+}
+
+@media (max-width: 1000px) {
   .booking-shell {
     grid-template-columns: 1fr;
-    height: auto;
     max-width: 720px;
     min-height: 0;
     overflow: hidden;
@@ -3423,7 +3439,20 @@ select:focus-visible {
   .booking-panel {
     border-left: 0;
     border-top: 1px solid #e7e0d8;
+    max-height: none;
     overflow: visible;
+  }
+
+  .booking-calendar-region:has(.week-grid) {
+    grid-column: auto;
+  }
+
+  .week-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .week-slots {
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
   }
 
   .booking-flow.is-confirming {
@@ -3770,10 +3799,6 @@ select:focus-visible {
     padding: 20px 16px;
   }
 
-  .calendar-toolbar {
-    align-items: center;
-  }
-
   .calendar-nav-suffix {
     display: none;
   }
@@ -3849,6 +3874,7 @@ select:focus-visible {
 
   .event-form-actions {
     padding: 16px 18px;
+    position: static;
   }
 
   .event-form-actions .button {
@@ -3866,6 +3892,17 @@ select:focus-visible {
 
   .booking-detail-actions {
     display: grid;
+  }
+}
+
+@media (max-width: 460px) {
+  .availability-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .availability-row .field,
+  .availability-row .remove-range {
+    grid-column: 2;
   }
 }
 
@@ -4039,10 +4076,11 @@ select:focus-visible {
   align-items: start;
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
 }
 
 .calendar-write-card {
+  overflow-wrap: anywhere;
   align-content: start;
   background: #fbf7f1;
   border: 1px solid #eadfd3;
@@ -4074,7 +4112,7 @@ select:focus-visible {
 }
 
 .calendar-write-card .calendar-form-grid {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
 }
 
 .calendar-invite-form {
