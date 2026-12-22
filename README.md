@@ -23,12 +23,12 @@ GoMeet runs as one Go process. It serves the UI, syncs calendars, and retries em
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 -v gomeet-demo:/data \
-  ghcr.io/wojtekw92/gomeet:v1.0.0-rc.2
+  ghcr.io/wojtekw92/gomeet:v1.0.0-rc.3
 ```
 
 Open [localhost:8080/setup](http://localhost:8080/setup). The named volume keeps your bookings between runs. This command uses local development defaults. For production, follow the [single-server guide](docs/PRODUCTION.md#single-server-quick-start).
 
-The [GitHub release](https://github.com/wojtekw92/gomeet/releases/tag/v1.0.0-rc.2) also includes a Docker archive and checksum. Release candidates use explicit version tags; `latest` is reserved for stable releases.
+The [GitHub release](https://github.com/wojtekw92/gomeet/releases/tag/v1.0.0-rc.3) also includes a Docker archive and checksum. Release candidates use explicit version tags; `latest` is reserved for stable releases.
 
 ### From source
 

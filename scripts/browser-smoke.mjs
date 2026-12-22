@@ -197,7 +197,6 @@ function assertNoBrowserErrors() {
 async function disableHeadlessViewTransitions(page) {
   await page.call("Page.addScriptToEvaluateOnNewDocument", {
     source: `
-      window.addEventListener("pagereveal", event => event.viewTransition?.skipTransition());
       Object.defineProperty(Document.prototype, "startViewTransition", {
         configurable: true,
         value: undefined,

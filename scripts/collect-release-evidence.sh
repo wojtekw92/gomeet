@@ -144,10 +144,10 @@ record() {
 report_failed_check() {
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         # Public check annotations are readable even when the full job log requires sign-in.
-        detail=$(tail -n 25 "$3" | cut -c1-240 | tr '\r\n' '  ' | sed 's/%/%25/g')
+        detail=$(tail -n 25 "$3" | sed -E 's/\?[^[:space:]]+/?[redacted]/g' | cut -c1-240 | tr '\r\n' '  ' | sed 's/%/%25/g')
         printf '::error title=Release evidence::%s failed (exit %s): %s\n' "$1" "$2" "$detail"
         printf '::group::%s.log\n' "$1"
-        cat "$3"
+        sed -E 's/\?[^[:space:]]+/?[redacted]/g' "$3"
         printf '\n::endgroup::\n'
     fi
 }
