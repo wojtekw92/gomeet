@@ -2,8 +2,6 @@ name: Release GoMeet
 
 on:
   push:
-    branches: [main]
-    paths: ['.github/workflows/release-candidate.yml']
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
@@ -27,12 +25,11 @@ concurrency:
 
 jobs:
   evidence:
-    if: github.event_name != 'push' || github.ref_type == 'tag' || startsWith(github.event.head_commit.message, 'Publish the tested rc.3 image as a single Linux manifest')
     name: Full release evidence
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || github.ref_type == 'tag' && github.ref_name || 'v1.0.0-rc.3' }}
+      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.release_version }}
 
     steps:
       - name: Check out exact candidate
@@ -54,9 +51,6 @@ jobs:
           else
             [[ "$GITHUB_REF" == refs/heads/main ]]
             git checkout --detach "$revision"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch ]]; then
-            [[ "$revision" == 94d179e6ebdd13ad822591bad21038312893fd75 ]]
           fi
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
@@ -113,7 +107,7 @@ jobs:
 
   publish:
     needs: evidence
-    if: github.event_name == 'push' || (inputs.publish_existing_tag && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (inputs.publish_existing_tag && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

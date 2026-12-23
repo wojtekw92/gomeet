@@ -15,9 +15,11 @@ git tag -a v1.0.0-rc.1 -m "GoMeet v1.0.0-rc.1"
 git push origin v1.0.0-rc.1
 ```
 
-Pushing `vX.Y.Z-rc.N` or `vX.Y.Z` runs `.github/workflows/release-candidate.yml`. It checks the tagged commit, uploads the evidence and exports the tested Linux/amd64 image. Only the separate publishing job can write packages and releases. It loads the archive, verifies its checksum and version, pushes `ghcr.io/wojtekw92/gomeet:<tag>`, then publishes a GitHub release with a downloadable image and SHA-256. RCs are prereleases. Only stable tags update `latest`. Manual dispatch runs checks without publishing.
+Pushing `vX.Y.Z-rc.N` or `vX.Y.Z` runs `.github/workflows/release-candidate.yml`. It checks the tagged commit on `main`, uploads the evidence and exports the tested Linux/amd64 image. Only the separate publishing job can write packages and releases. It verifies the archive checksum and version, publishes a GitHub release with a downloadable image and SHA-256, then pushes the single-platform image to `ghcr.io/wojtekw92/gomeet:<tag>`. RCs are prereleases. Only stable tags update `latest`.
 
-**First publication:** GitHub Container Registry packages start private. From [GoMeet package settings](https://github.com/users/wojtekw92/packages/container/gomeet/settings), select **Change visibility → Public**. Confirm that an anonymous pull works using an empty Docker configuration: `docker --config "$(mktemp -d)" pull ghcr.io/wojtekw92/gomeet:v1.0.0-rc.1`. Subsequent tags inherit package visibility.
+If the registry push fails, use **Re-run failed jobs** within seven days to reuse the same archive. The publisher verifies the existing release checksum before retrying. Manual dispatch runs checks only by default. To recover a tag that has no release, run **Release GoMeet** from `main`, enter the existing tag, and enable `publish_existing_tag`. This rebuilds and tests the tagged commit with the current workflow without moving the tag.
+
+**First publication:** GitHub Container Registry packages start private. From [GoMeet package settings](https://github.com/users/wojtekw92/packages/container/gomeet/settings), select **Change visibility → Public**. Confirm that an anonymous pull works using an empty Docker configuration: `docker --config "$(mktemp -d)" pull ghcr.io/wojtekw92/gomeet:v1.0.0-rc.3`. Subsequent tags inherit package visibility.
 
 For a local release rehearsal, set `GOMEET_RELEASE_IMAGE=gomeet:v1.0.0-rc.1` on the evidence command to keep the tested image under that tag. The script does not log in or push.
 
