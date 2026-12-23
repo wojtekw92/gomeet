@@ -2,6 +2,8 @@ name: Release GoMeet
 
 on:
   push:
+    branches: [main]
+    paths: ['.github/workflows/release-candidate.yml']
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
@@ -25,11 +27,12 @@ concurrency:
 
 jobs:
   evidence:
+    if: github.event_name != 'push' || github.ref_type == 'tag' || github.event.before == 'd82e168d071454ab1673e70f54f2a19f4639ab1c'
     name: Full release evidence
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.release_version }}
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || github.ref_type == 'tag' && github.ref_name || 'v1.0.0-rc.3' }}
 
     steps:
       - name: Check out exact candidate
@@ -69,6 +72,15 @@ jobs:
       - name: Install pinned vulnerability scanner
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
 
+      - name: Use the Chrome for Testing version verified with rc.3
+        if: env.RELEASE_VERSION == 'v1.0.0-rc.3'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/chrome-for-testing-public/149.0.7827.155/linux64/chrome-linux64.zip -o chrome.zip
+          echo 'a2f5d96421757d864145bcf3e699c0a70df891ff35ac3f3f67e7d0e1d5eca01a  chrome.zip' | sha256sum -c -
+          unzip -q chrome.zip
+          echo "CHROME_BIN=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+
       - name: Collect exact-candidate evidence
         shell: bash
         env:
@@ -107,7 +119,7 @@ jobs:
 
   publish:
     needs: evidence
-    if: (github.event_name == 'push' && github.ref_type == 'tag') || (inputs.publish_existing_tag && github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' || (inputs.publish_existing_tag && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
